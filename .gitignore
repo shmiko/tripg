@@ -10,3 +10,7 @@ tmp/
 data/
 dist/
 qa/qa-results/
+release/
+__pycache__/
+*.sqlite
+*.sqlite-*

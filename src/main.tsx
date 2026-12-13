@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   House,
+  Bookmark,
+  Footprints,
   Compass,
   Route,
   BookOpen,
@@ -40,9 +42,13 @@ import {
 import { loadTrips, saveTrips, type Workspace } from './storage'
 import { Account } from './Account'
 import { Dashboard, CopyForm, ImportForm, todayLocal } from './Dashboard'
-import { makeICS } from './calendar'
+import { CalendarActions } from './CalendarActions'
+import { Explore, samePlace, asPlace } from './Explore'
+import { Journey, useLegs } from './Journey'
+import { summary } from './routes'
+import './travel.css'
 import { singapore } from './demo'
-import type { Activity, Trip } from './types'
+import type { Activity, Trip, Place } from './types'
 import '@fontsource-variable/dm-sans'
 import '@fontsource/lora/latin-600.css'
 import './style.css'
@@ -66,6 +72,8 @@ type Modal =
   | 'Duplicate trip'
   | 'Import trip'
   | 'Explore'
+  | 'Saved places'
+  | 'Add to calendar'
   | 'Journey'
   | 'Together'
   | 'Memories'
@@ -202,6 +210,7 @@ function Planner({ workspace }: { workspace: Workspace }) {
   const [notice, setNotice] = useState('')
   const list = useMemo(() => ordered(trip.activities), [trip])
   const stops = useMemo(() => list.filter((a) => a.date === date), [list, date])
+  const legs = useLegs(stops)
   const isSG = trip.destination.toLowerCase().includes('singapore')
   const gallery = isSG ? sights : list.filter((a) => a.image)
   const picked = stops.find((a) => a.id === selected)
@@ -255,6 +264,7 @@ function Planner({ workspace }: { workspace: Workspace }) {
     selectId = '',
     msg = 'Changes saved',
     stayHome = false,
+    keepDialog = false,
   ) {
     if (busy) return false
     const next = trips.some((x) => x.id === t.id)
@@ -265,7 +275,9 @@ function Planner({ workspace }: { workspace: Workspace }) {
     try {
       revision.current = await saveTrips(next, revision.current, scope)
       setTrips(next)
-      if (stayHome) {
+      if (keepDialog) {
+        setTrip(t)
+      } else if (stayHome) {
         if (t.id === trip.id) {
           setTrip(t)
           if (!dates(t).includes(date)) setDay(t.start)
@@ -289,6 +301,18 @@ function Planner({ workspace }: { workspace: Workspace }) {
       setBusy(false)
     }
   }
+  function togglePlace(place: Place) {
+    const saved = trip.savedPlaces ?? []
+    const existing = saved.some((f) => samePlace(f, place))
+    if (!existing && saved.length >= 300) {
+      setError('You can save up to 300 places per trip.')
+      return
+    }
+    const savedPlaces = existing
+      ? saved.filter((f) => !samePlace(f, place))
+      : [place, ...saved]
+    persist({ ...trip, savedPlaces }, date, selected, '', false, true)
+  }
   function saveStop(a: Activity) {
     persist(
       {
@@ -304,7 +328,7 @@ function Planner({ workspace }: { workspace: Workspace }) {
     d: string,
     lat: number | null = null,
     lng: number | null = null,
-    place?: Activity,
+    place?: Place,
   ) {
     setDraft({
       title: '',
@@ -420,22 +444,15 @@ function Planner({ workspace }: { workspace: Workspace }) {
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
     )
-  function results(data: Activity[], catalogue = false) {
+  function results(data: Activity[]) {
     return (
       <div className="results">
         {matches(data).map((a) => (
-          <button
-            key={a.id}
-            onClick={() => (catalogue ? detail(a) : viewStop(a))}
-          >
+          <button key={a.id} onClick={() => viewStop(a)}>
             {a.image ? <img alt="" src={photo(a.image)} /> : <MapPin />}
             <span>
               <strong>{a.title}</strong>
-              <small>
-                {catalogue
-                  ? a.location
-                  : formatDate(a.date) + ' · ' + clock(a.time)}
-              </small>
+              <small>{formatDate(a.date) + ' · ' + clock(a.time)}</small>
             </span>
             <ChevronRight />
           </button>
@@ -450,7 +467,7 @@ function Planner({ workspace }: { workspace: Workspace }) {
       : modal === 'Search'
         ? 'Search itinerary'
         : modal === 'Explore'
-          ? 'Explore Singapore'
+          ? 'Explore'
           : modal === 'Place'
             ? draft?.title
             : modal === 'Together'
@@ -459,8 +476,8 @@ function Planner({ workspace }: { workspace: Workspace }) {
                 ? 'Journey · ' + formatDate(date)
                 : modal
   const existing = draft && list.find((a) => a.id === draft.id)
-  const exportCalendar = () =>
-    download(trip.title + '.ics', makeICS(trip), 'text/calendar;charset=utf-8')
+  const kept =
+    draft && (trip.savedPlaces ?? []).some((f) => samePlace(f, draft))
   return (
     <div className={'app ' + (expanded ? 'expanded' : '')}>
       <aside>
@@ -474,6 +491,13 @@ function Planner({ workspace }: { workspace: Workspace }) {
             <button onClick={() => open('New trip')}>
               <Plus />
               New trip
+            </button>
+            <button title="Saved places" onClick={() => open('Saved places')}>
+              <Bookmark />
+              Saved
+              {trip.savedPlaces?.length
+                ? ' (' + trip.savedPlaces.length + ')'
+                : ''}
             </button>
             <button
               aria-label="Account"
@@ -567,6 +591,7 @@ function Planner({ workspace }: { workspace: Workspace }) {
                 {view === 'Map' ? (
                   <div className="mapwrap">
                     <TripMap
+                      legs={legs}
                       key={trip.id}
                       destination={trip.destination}
                       stops={stops}
@@ -580,6 +605,21 @@ function Planner({ workspace }: { workspace: Workspace }) {
                       expand={() => setExpanded(!expanded)}
                       singapore={isSG}
                     />
+                    {!picked && legs.length > 0 && (
+                      <button
+                        className="map-summary"
+                        onClick={() => open('Journey')}
+                        title="Day route and directions"
+                      >
+                        {legs.every((leg) => leg.minutes !== null) ? (
+                          <Footprints />
+                        ) : (
+                          <Route />
+                        )}
+                        {summary(legs)}
+                        <ChevronRight />
+                      </button>
+                    )}
                     {picked && (
                       <button
                         className="preview-stop"
@@ -634,6 +674,13 @@ function Planner({ workspace }: { workspace: Workspace }) {
             {modal === 'Menu' && (
               <>
                 {navigation}
+                <button
+                  className="menu-account"
+                  onClick={() => open('Saved places')}
+                >
+                  <Bookmark />
+                  Saved places
+                </button>
                 <button
                   className="menu-account"
                   onClick={() => open('Account')}
@@ -741,11 +788,16 @@ function Planner({ workspace }: { workspace: Workspace }) {
                 {results(list)}
               </>
             )}
-            {modal === 'Explore' && (
-              <>
-                {search}
-                {results(singapore.activities, true)}
-              </>
+            {(modal === 'Explore' || modal === 'Saved places') && (
+              <Explore
+                initialSaved={modal === 'Saved places'}
+                trip={trip}
+                save={togglePlace}
+                add={(p) => {
+                  if (home) screen(false)
+                  add(date, null, null, p)
+                }}
+              />
             )}
             {modal === 'Place' && draft && (
               <>
@@ -762,6 +814,20 @@ function Planner({ workspace }: { workspace: Workspace }) {
                     ' · ' + formatDate(draft.date) + ' · ' + clock(draft.time)}
                 </p>
                 <p className="notes">{draft.notes}</p>
+                <div className="place-links">
+                  <button
+                    aria-pressed={!!kept}
+                    onClick={() => togglePlace(asPlace(draft))}
+                  >
+                    <Bookmark />
+                    {kept ? 'Saved' : 'Save place'}
+                  </button>
+                  {existing && (
+                    <button onClick={() => open('Add to calendar')}>
+                      <CalendarDays /> Add to calendar
+                    </button>
+                  )}
+                </div>
                 <div className="actions">
                   <a href={directions(draft)} target="_blank" rel="noreferrer">
                     <Navigation /> Directions
@@ -797,47 +863,21 @@ function Planner({ workspace }: { workspace: Workspace }) {
               </>
             )}
             {modal === 'Journey' && (
-              <>
-                {stops.map((a) => (
-                  <div key={a.id} className="journey">
-                    <button onClick={() => detail(a)}>
-                      <strong>{clock(a.time)}</strong>
-                      {a.title}
-                    </button>
-                    <a
-                      title={'Directions to ' + a.title}
-                      target="_blank"
-                      rel="noreferrer"
-                      href={directions(a)}
-                    >
-                      <Navigation />
-                    </a>
-                  </div>
-                ))}
-                {!stops.length && <p>No stops planned for this day.</p>}
-                <button className="primary" onClick={() => add(date)}>
-                  <Plus />
-                  Add stop
-                </button>
-              </>
+              <Journey
+                stops={stops}
+                legs={legs}
+                detail={detail}
+                add={() => {
+                  if (home) screen(false)
+                  add(date)
+                }}
+              />
             )}
-            {modal === 'Together' && (
-              <>
-                <h3>{trip.title}</h3>
-                <p>
-                  Share a calendar file with your travel companions. It includes
-                  all {list.length} stops, their notes and locations. Times use
-                  the local clock without a time zone.
-                </p>
-                <button
-                  className="primary"
-                  disabled={!list.length}
-                  onClick={exportCalendar}
-                >
-                  <Download />
-                  Download calendar (.ics)
-                </button>
-              </>
+            {(modal === 'Together' || modal === 'Add to calendar') && (
+              <CalendarActions
+                trip={trip}
+                initial={modal === 'Add to calendar' ? draft : picked}
+              />
             )}
             {modal === 'Memories' && (
               <>

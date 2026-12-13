@@ -132,7 +132,9 @@ export function StopForm({ trip, initial, save, remove }: StopProps) {
   const [error, setError] = useState('')
 
   function fillPlace(id: string) {
-    const place = places.find((item) => item.id === id)
+    const place = id.startsWith('saved:')
+      ? trip.savedPlaces?.find((p) => p.id === id.slice(6))
+      : places.find((item) => item.id === id)
     if (!place) return
     const { title, location, kind, image, lat, lng } = place
     setStop({ ...stop, title, location, kind, image, lat, lng })
@@ -168,16 +170,30 @@ export function StopForm({ trip, initial, save, remove }: StopProps) {
 
   return (
     <form className="form" onSubmit={submit} onChange={() => setError('')}>
-      {trip.destination.toLowerCase().includes('singapore') && (
+      {((trip.savedPlaces?.length ?? 0) > 0 ||
+        trip.destination.toLowerCase().includes('singapore')) && (
         <label>
-          Singapore places
+          {trip.savedPlaces?.length ? 'Choose a place' : 'Singapore places'}
           <select value="" onChange={(e) => fillPlace(e.target.value)}>
             <option value="">Choose a place to fill in details…</option>
-            {places.map((place) => (
-              <option key={place.id} value={place.id}>
-                {place.title}
-              </option>
-            ))}
+            {!!trip.savedPlaces?.length && (
+              <optgroup label="Saved places">
+                {trip.savedPlaces.map((p) => (
+                  <option key={p.id} value={'saved:' + p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {trip.destination.toLowerCase().includes('singapore') && (
+              <optgroup label="Singapore places">
+                {places.map((place) => (
+                  <option key={place.id} value={place.id}>
+                    {place.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </label>
       )}

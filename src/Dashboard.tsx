@@ -392,9 +392,16 @@ export function Dashboard({
             Import trip
           </button>
           {document.querySelector('meta[name=workspace-download]') && (
-            <a href="./calmapit.zip" download>
-              <Download /> Download project ZIP
-            </a>
+            <div className="build-downloads">
+              <a href="./calmapit.zip" download>
+                <Download />
+                Download project ZIP
+              </a>
+              <a href="./calmapit-cpanel.zip" className="primary" download>
+                <Download />
+                Download cPanel ZIP
+              </a>
+            </div>
           )}
         </div>
       </div>

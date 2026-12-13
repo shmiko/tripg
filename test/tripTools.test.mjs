@@ -167,3 +167,35 @@ test('import rejects invalid times, coordinates, oversized fields and unsafe ima
     null,
   )
 })
+
+test('import and duplicate preserve saved place IDs, order and independent records', () => {
+  const { date, time, ...place } = stop
+  const savedPlaces = [
+    { ...place, id: 'catalogue-1', image: 'gardens' },
+    { ...place, id: 'catalogue-2', lat: null, lng: null },
+  ]
+  const source = { ...trip, savedPlaces }
+  for (const result of [importTrip(source), duplicateTrip(source, 'Again', '2030-01-01')]) {
+    assert.deepEqual(result.savedPlaces, savedPlaces)
+    assert.notEqual(result.savedPlaces, savedPlaces)
+    assert.notEqual(result.savedPlaces[0], savedPlaces[0])
+    assert.notEqual(result.id, trip.id)
+  }
+  assert.equal('savedPlaces' in importTrip(trip), false)
+  assert.deepEqual(importTrip({ ...trip, savedPlaces: [] }).savedPlaces, [])
+  assert.deepEqual(importTrip({ ...trip, savedPlaces: [stop] }).savedPlaces, [place])
+})
+
+test('saved place import validates content, unique IDs and 300-place limit', () => {
+  const { date, time, ...place } = stop
+  const full = Array.from({ length: 300 }, (_, i) => ({ ...place, id: String(i) }))
+  assert.deepEqual(importTrip({ ...trip, savedPlaces: full }).savedPlaces, full)
+  for (const savedPlaces of [
+    null, [place, place], [...full, place],
+    ...[{ id: '' }, { title: ' ' }, { location: null }, { duration: 0 }, { lat: null },
+      { lng: -181 }, { image: '../logo' }, { notes: 42 }, { kind: null }]
+      .map(fields => [{ ...place, ...fields }]),
+  ]) {
+    assert.throws(() => importTrip({ ...trip, savedPlaces }), /Saved place/)
+  }
+})

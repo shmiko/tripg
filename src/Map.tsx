@@ -9,12 +9,14 @@ import {
   MapPinPlus,
   MapPinned,
 } from 'lucide-react'
+import type { Leg } from './routes'
 import type { Activity } from './types'
 import { atlas } from './atlas'
 import 'leaflet/dist/leaflet.css'
 
 type Props = {
   stops: Activity[]
+  legs: Leg[]
   selected: string
   choose: (id: string) => void
   add: (lat: number, lng: number) => void
@@ -27,6 +29,7 @@ const credit =
   '<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>'
 export function TripMap({
   stops,
+  legs,
   selected,
   choose,
   add,
@@ -57,15 +60,17 @@ export function TripMap({
   useEffect(() => {
     if (local) return
     let active = true
-    import('./cities.json').then(({ default: places }) => {
-      const key = destination.split(',')[0].trim().toLowerCase()
-      if (active)
-        setCentre(
-          Object.hasOwn(places, key)
-            ? (places[key as keyof typeof places] as L.LatLngTuple)
-            : undefined,
-        )
-    })
+    import('./cities.json', { with: { type: 'json' } }).then(
+      ({ default: places }) => {
+        const key = destination.split(',')[0].trim().toLowerCase()
+        if (active)
+          setCentre(
+            Object.hasOwn(places, key)
+              ? (places[key as keyof typeof places] as L.LatLngTuple)
+              : undefined,
+          )
+      },
+    )
     return () => {
       active = false
     }
@@ -175,21 +180,6 @@ export function TripMap({
       markers.current.set(a.id, marker)
       named.push(marker)
     })
-    // Lines show visit order only. They do not represent street directions.
-    if (points.length > 1) {
-      L.polyline(points, {
-        weight: 7,
-        color: '#fffdf4',
-        opacity: 0.96,
-        interactive: false,
-      }).addTo(layer)
-      L.polyline(points, {
-        weight: 4,
-        color: '#c57939',
-        dashArray: '9 7',
-        interactive: false,
-      }).addTo(layer)
-    }
     const layout = () => {
       const size = map.getSize()
       const taken: { x: number; y: number }[] = []
@@ -232,6 +222,29 @@ export function TripMap({
       layer.remove()
     }
   }, [stops, local, online, centre])
+  // Route updates should never reset the user's zoom or the selected pin.
+  useEffect(() => {
+    const layer = L.layerGroup().addTo(mapRef.current!)
+    for (const leg of legs) {
+      if (leg.points.length < 2) continue
+      const walk = leg.minutes !== null
+      L.polyline(leg.points, {
+        weight: 8,
+        color: '#fffdf4',
+        opacity: 0.96,
+        interactive: false,
+      }).addTo(layer)
+      L.polyline(leg.points, {
+        weight: 4.5,
+        color: '#ba6325',
+        dashArray: walk ? undefined : '8 7',
+        interactive: false,
+      }).addTo(layer)
+    }
+    return () => {
+      layer.remove()
+    }
+  }, [legs, local, online, centre])
   useEffect(() => {
     markers.current.forEach((m, id) => {
       m.getElement()?.classList.toggle('chosen', id === selected)

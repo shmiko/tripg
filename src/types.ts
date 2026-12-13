@@ -21,6 +21,8 @@ export interface Trip {
   activities: Activity[]
   archived?: boolean
   checklist?: Task[]
+  savedPlaces?: Place[]
 }
 
 export type Task = { id: string; title: string; done: boolean }
+export type Place = Omit<Activity, 'date' | 'time'>

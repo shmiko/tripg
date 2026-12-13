@@ -203,3 +203,32 @@ test('existing signed guest cookies and saved trips work after the account schem
     upgraded.close();
   }
 });
+
+test('saved places round-trip with stable IDs per trip and may be removed or omitted', async () => {
+  const cookie = await session();
+  const { date, time, ...place } = activity;
+  const savedPlaces = Array.from({ length: 300 }, (_, i) => ({ ...place, id: 'catalogue-' + i }));
+  const collection = [
+    { ...trip, savedPlaces },
+    { ...trip, id: 'second', savedPlaces: [{ ...savedPlaces[0], lat: null, lng: null }] }
+  ];
+  assert.equal((await put(cookie, collection)).status, 200);
+  assert.deepEqual((await (await get(cookie)).json()).trips, collection);
+  const cleared = [{ ...trip, savedPlaces: [] }, { ...trip, id: 'second' }];
+  assert.equal((await put(cookie, cleared, 1)).status, 200);
+  assert.deepEqual((await (await get(cookie)).json()).trips, cleared);
+});
+
+test('saved places reject invalid fields, duplicate IDs, scheduled data and oversized lists', async () => {
+  const cookie = await session();
+  const { date, time, ...place } = activity;
+  for (const savedPlaces of [
+    null, [place, place], [activity], Array.from({ length: 301 }, (_, i) => ({ ...place, id: String(i) })),
+    ...[{ id: ' ' }, { title: '' }, { lat: 91 }, { lng: null }, { kind: null }, { location: false },
+      { notes: 'x'.repeat(5001) }, { image: false }, { duration: 1441 }]
+      .map(fields => [{ ...place, ...fields }])
+  ]) {
+    assert.equal((await put(cookie, [{ ...trip, savedPlaces }])).status, 400);
+  }
+  assert.equal((await (await get(cookie)).json()).revision, 0);
+});

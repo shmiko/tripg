@@ -1,4 +1,4 @@
-import type { Activity, Trip } from './types'
+import type { Activity, Place, Trip } from './types'
 
 const day = 86_400_000
 const images = new Set([
@@ -77,7 +77,7 @@ function items<T>(
   input: unknown,
   max: number,
   name: string,
-  parse: (value: Record<string, unknown>, label: string) => T,
+  parse: (value: Record<string, unknown>, label: string, id: string) => T,
 ): T[] {
   check(
     Array.isArray(input) && input.length <= max,
@@ -90,8 +90,33 @@ function items<T>(
     const id = text(value.id, 128, label + ' ID', true)
     check(!ids.has(id), label + ' has a duplicate ID.')
     ids.add(id)
-    return parse(value, label)
+    return parse(value, label, id)
   })
+}
+
+function place(input: Record<string, unknown>, label: string, id: string): Place {
+  const { lat, lng } = input
+  check(
+    (lat === null && lng === null) ||
+      (typeof lat === 'number' &&
+        Math.abs(lat) <= 90 &&
+        typeof lng === 'number' &&
+        Math.abs(lng) <= 180),
+    label + ' needs valid latitude and longitude, or neither.',
+  )
+  const image = text(input.image, 500, label + ' image')
+  check(images.has(image), label + ' uses an unknown image.')
+  return {
+    id,
+    lat,
+    lng,
+    image,
+    title: text(input.title, 200, label + ' name', true),
+    duration: integer(input.duration, 1440, label + ' duration in minutes'),
+    location: text(input.location, 300, label + ' location'),
+    notes: text(input.notes, 5000, label + ' notes'),
+    kind: text(input.kind, 80, label + ' category'),
+  }
 }
 
 /** Parse a saved trip as fresh records. Only recognised fields cross the import boundary. */
@@ -119,34 +144,12 @@ export function importTrip(input: unknown): Trip {
     (stop, label) => {
       const when = date(stop.date, label + ' date')
       check(when >= start && when <= end, label + ' is outside the trip dates.')
-      const { time, lat, lng } = stop
+      const { time } = stop
       check(
         typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time),
         label + ' needs a valid time in HH:mm format.',
       )
-      check(
-        (lat === null && lng === null) ||
-          (typeof lat === 'number' &&
-            Math.abs(lat) <= 90 &&
-            typeof lng === 'number' &&
-            Math.abs(lng) <= 180),
-        label + ' needs valid latitude and longitude, or neither.',
-      )
-      const image = text(stop.image, 500, label + ' image')
-      check(images.has(image), label + ' uses an unknown image.')
-      return {
-        id: crypto.randomUUID(),
-        date: when,
-        time,
-        lat,
-        lng,
-        image,
-        title: text(stop.title, 200, label + ' name', true),
-        duration: integer(stop.duration, 1440, label + ' duration in minutes'),
-        location: text(stop.location, 300, label + ' location'),
-        notes: text(stop.notes, 5000, label + ' notes'),
-        kind: text(stop.kind, 80, label + ' category'),
-      }
+      return { ...place(stop, label, crypto.randomUUID()), date: when, time }
     },
   )
   const trip: Trip = {
@@ -158,6 +161,10 @@ export function importTrip(input: unknown): Trip {
     end,
     activities,
     archived: false,
+  }
+  if ('savedPlaces' in input) {
+    // Catalogue IDs are stable across trips so the same place stays bookmarked.
+    trip.savedPlaces = items(input.savedPlaces, 300, 'Saved place', place)
   }
   if ('checklist' in input) {
     trip.checklist = items(

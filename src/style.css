@@ -86,7 +86,6 @@ i {
   gap: 10px;
 }
 .primary,
-.primary:hover:not(:disabled),
 .notice {
   background: var(--green);
   color: #fffdf5;
@@ -98,6 +97,7 @@ i {
   box-shadow: 0 2px 4px #16382312;
 }
 .primary:hover:not(:disabled) {
+  color: #fffdf5;
   background: #194936;
 }
 .primary svg {

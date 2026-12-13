@@ -5,7 +5,7 @@ const { ApiError, browser, readTrips, saveTrips, authenticate } = require('./aut
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 const MIME = new Map(Object.entries({
-  html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
+  json: 'application/json; charset=utf-8', html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
   svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
   gif: 'image/gif', avif: 'image/avif', woff2: 'font/woff2', woff: 'font/woff', ico: 'image/x-icon'
 }));
@@ -51,25 +51,30 @@ function validList(list, max, check) {
   return true;
 }
 
+function validPlace(item) {
+  return required(item.title, 200) && integer(item.duration, 1440) && text(item.location, 300) &&
+    text(item.notes, 5000) && text(item.kind, 80) && text(item.image, 500) &&
+    ((item.lat === null && item.lng === null) ||
+     (Number.isFinite(item.lat) && Math.abs(item.lat) <= 90 &&
+      Number.isFinite(item.lng) && Math.abs(item.lng) <= 180));
+}
+
 const TRIP_KEYS = new Set(['id', 'title', 'destination', 'start', 'end', 'travellers', 'activities',
-  'archived', 'checklist']);
+  'archived', 'checklist', 'savedPlaces']);
 function validTrip(trip) {
   return Object.keys(trip).every(key => TRIP_KEYS.has(key)) &&
     (trip.archived === undefined || typeof trip.archived === 'boolean') &&
+    (trip.savedPlaces === undefined || validList(trip.savedPlaces, 300, item =>
+      Object.keys(item).length === 9 && validPlace(item))) &&
     (trip.checklist === undefined || validList(trip.checklist, 100, item =>
       Object.keys(item).length === 3 && required(item.title, 150) && typeof item.done === 'boolean')) &&
     required(trip.title, 200) && required(trip.destination, 200) &&
     validDate(trip.start) && validDate(trip.end) && trip.start <= trip.end &&
     Date.parse(trip.end) - Date.parse(trip.start) < 90 * 86400000 && integer(trip.travellers, 99) &&
     validList(trip.activities, 1000, item =>
-      Object.keys(item).length === 11 && required(item.title, 200) &&
+      Object.keys(item).length === 11 && validPlace(item) &&
       validDate(item.date) && item.date >= trip.start && item.date <= trip.end &&
-      typeof item.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time) &&
-      integer(item.duration, 1440) && text(item.location, 300) && text(item.notes, 5000) &&
-      text(item.kind, 80) && text(item.image, 500) &&
-      ((item.lat === null && item.lng === null) ||
-       (Number.isFinite(item.lat) && Math.abs(item.lat) <= 90 &&
-        Number.isFinite(item.lng) && Math.abs(item.lng) <= 180))
+      typeof item.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time)
     );
 }
 
