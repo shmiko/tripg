@@ -1,36 +1,40 @@
-# Node.js app starter
+# CALMAPIT · Planner preview
 
-The first milestone is a working HTTP server that can be verified on a hosting account. The temporary page at `/` checks `GET /health` and reports the result. This check only measures the Node process and HTTP route. It does not test a database, login, or any product workflow.
+This is the first working slice of the December 2026 blueprint. Open Singapore Adventure on Day 4 for the Marina Bay example. The illustration, identity and thumbnails come from the supplied design boards on pages 14–16. Some thumbnails are low resolution. The sample times, places and coordinates are illustrative.
 
-## Local development
+## Try it
 
-Use Node.js 24 LTS or 22 LTS. There are no package dependencies or build steps.
+- Select a day, then a map pin. Its itinerary row is highlighted. Open the preview card to see notes and a directions link. Dashed lines indicate visit order only. They can cross water or buildings.
+- Use **Add stop** or the map pin tool. Choose a Singapore place for sample details, drop a pin, or enter coordinates manually. A text address alone does not generate coordinates. Use the ellipsis on a stop to edit or remove it.
+- Change a stop's date via its editor, or drag a card onto another day or a trip date in Calendar. Overlaps are flagged. The mobile layout opens the daily list first.
+- Use the trip title to change trips, create another or edit the current trip. Search covers the current trip. Explore contains a Singapore catalogue. Journey links to directions. Together exports a calendar. Memories collects notes from planned activities.
+- **Share itinerary** downloads an ICS file with all stops, notes and coordinates. Events use local wall-clock times without a time zone. Importing this file into a calendar does not start automatic synchronisation. **Trip details** downloads a JSON copy. Both files can contain private information.
 
-1. Run `npm test` from the directory containing `package.json`.
-2. Run `npm start` and open <http://localhost:3000/>. To use a different port on macOS or Linux, run `PORT=3100 npm start`.
-3. Use `npm run dev` to restart on server changes. Restart manually after editing HTML, CSS, or client scripts because the server loads those assets at startup.
+## Run
 
-## First deployment on cPanel
+Use Node.js 24 LTS, tested with 24.22.3. Node 22.13+ with built-in node:sqlite is also targeted. The ZIP includes a built dist directory, so the Node server needs no package installation for a first run.
 
-Check that your host offers **Setup Node.js App** (CloudLinux) or **Application Manager** with Passenger and a supported Node.js version. The names and options vary by host. A dedicated staging subdomain with HTTPS makes it easy to test at the URL root. Subdirectory mounts may require additional routing configuration.
+1. From the extracted directory run `npm start` and visit <http://localhost:3000/>. Use HTTPS outside localhost. Set PORT to select an alternate TCP port.
+2. For source development, or after a Git checkout without dist, run `npm ci`, `npm run build` and `npm start`. Restart the server after each production build. For hot reload run `npm run dev` in a second terminal while the backend runs on port 3000.
+3. Run `npm test` for backend and calendar tests using isolated temporary data. With Python Playwright and Chromium available, run `python qa/planner.py http://127.0.0.1:3000` against a **local test instance**. The script uses fresh browser sessions, creates sample records, and saves screenshots under qa/qa-results. Set the Chromium path in that script if necessary.
 
-1. Create a new application directory under your account, for example `apps/staging`, outside the public document root. Extract the ZIP there. Confirm `app.js` and `package.json` are directly inside that directory. Keep the ZIP outside the web root.
-2. Register that directory as the application root, choose the staging domain at `/`, select Node.js 24 or 22 if offered, and use production mode. Select `app.js` as the startup file where prompted. It is also Passenger's usual default. Leave port management to the host.
-3. If the panel generated a sample app, make sure the starter files are in place before restarting. Use **Run NPM Install** if prompted. Set `NODE_ENV` to `production` if the host does not set it. Keep future secrets in the panel's environment settings.
-4. Start or restart the app. Visit the staging URL and select **Check again**. Verify that `/health` returns HTTP 200 with `{"status":"ok"}`. An HTML page alone does not verify that requests reach Node.
-5. If the server returns 503, check the application log, Node version, root and startup file. If the health URL returns 404, check the domain and mount path. Never expose the project directory as a static site.
+## cPanel staging
 
-No hosting account, DNS, credentials, or GitHub remote is bundled. GitHub is optional. To preserve history when a private repository is available, connect the existing local Git checkout to the empty repository and push the main branch. A downloaded ZIP contains source only.
+1. Confirm the host offers a Node.js Application Manager or Setup Node.js App with Passenger, Node 24, writable private local disk and HTTPS. In the host's Node environment run `node -e "require('node:sqlite')"`. Some hosts disable this module. Do not use the SQLite WAL store on a network filesystem.
+2. Use a dedicated access-restricted staging subdomain mounted at its URL root. Extract the package in a private application directory outside public_html. Configure the directory containing app.js as the application root. Keep source, backups, SQLite and the ZIP outside web-accessible directories. The Node process serves assets only from dist.
+3. Select app.js as startup file. Set NODE_ENV to production. Set CALMAPIT_DB to an absolute filename in a persistent private data directory outside the release, such as /home/ACCOUNT/private/calmapit/trips.sqlite. The default development path is data/trips.sqlite. Let Passenger manage the port. The bundled frontend is prebuilt, so no Vite build is needed on cPanel.
+4. Restart and check /health, then add a stop, reload and verify the edit. Test a second browser. Back up the database with SQLite-aware tools and test recovery before using meaningful data. Port, build and file settings have only been verified locally. No GitHub, cPanel or third-party account was configured.
 
-## First product workflow
+## Architecture and limitations
 
-Use the plan to pick one user goal with a visible result. Record its starting screen, inputs, expected outcome, error cases and corresponding mockups. Agree on the request and response examples once, then split the work.
+React, TypeScript and Vite build the UI. The CommonJS Node server stores independent trip collections in SQLite. A single activity record supplies each linked view. GET and PUT /api/trips use a revision number to prevent overwrites from stale tabs. The first visit shows a built-in demo until the first save. Only the last trip ID and selected date are retained in local storage.
 
-| Owner | Scope | Verification |
-| --- | --- | --- |
-| Interface agent | Build the agreed screens in `public/` using sample responses. | Check layout against mockups, mobile widths, keyboard use and empty states. |
-| Backend agent | Implement the agreed routes and validation in server modules. Select storage after confirming the data model and hosting support. | Test successful requests, invalid inputs and applicable access rules. |
-| QA agent | Write independent end-to-end checks for the user goal. | Reproduce the happy path, a failure and recovery using the integrated app. |
-| Lead | Resolve shared decisions, integrate changes, run the suite and review the working flow. | Compare against the plan and mockups before a staging release. |
+Use test data only. A signed HttpOnly browser cookie grants access for up to one year. Clearing cookies loses access. There is no account recovery, cross-device sync, or real sharing. Limitations include a 2 MiB collection, 100 trips per session, 90 days per trip and 1,000 activities per trip. There is no background deletion policy, so restrict access and clear test data before launch. This preview does not include payments, AI, live tracking, photo uploads or live provider integrations.
 
-Replace the temporary page when the first screen is ready. Keep the health route for deployment checks.
+Before public testing, decide on authentication, access control, retention and quotas. The blueprint proposes Supabase Auth and PostgreSQL with PostGIS. Evaluate them alongside the host's capabilities and migrate the storage adapter before adding multi-user editing. For Google integrations, use restricted credentials, per-user OAuth consent, time zones, stable event IDs, duplicate handling, sync conflict tests and billing limits.
+
+## Maps and credits
+
+The Singapore maps are custom local renders from [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/) using [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the ODbL. Other destinations use a local [Natural Earth](https://www.naturalearthdata.com/) overview and approximate city centres from its populated places data. Same-name cities may resolve to a different location. Use coordinates for precision.
+
+Optional street tiles request the visible area from [CARTO](https://carto.com/attributions) and require network access. Test the provider and confirm licence and usage conditions before commercial use. Directions opens Google Maps with the destination only when selected. See THIRD-PARTY.txt for bundled libraries and fonts.

@@ -1,0 +1,22 @@
+export interface Activity {
+  id: string
+  date: string
+  time: string
+  duration: number
+  title: string
+  location: string
+  lat: number | null
+  lng: number | null
+  notes: string
+  image: string
+  kind: string
+}
+export interface Trip {
+  id: string
+  title: string
+  destination: string
+  start: string
+  end: string
+  travellers: number
+  activities: Activity[]
+}
