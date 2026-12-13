@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Deployment check · Node.js</title>
+  <link rel="stylesheet" href="./status.css">
+  <script defer src="./status.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+      Node.js starter
+    </header>
+    <section>
+      <div class="label">Deployment check</div>
+      <h1 aria-live="polite">Checking connection…</h1>
+      <p id="message">Requesting a response from the health endpoint.</p>
+      <noscript>Enable JavaScript or open the health endpoint below.</noscript>
+      <dl>
+        <div><dt>Endpoint</dt><dd><a href="./health">/health ↗</a></dd></div>
+        <div><dt>HTTP status</dt><dd id="status">—</dd></div>
+        <div><dt>Round trip</dt><dd id="duration">—</dd></div>
+      </dl>
+      <footer>
+        <button type="button" disabled>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 15-2l2 3M3 14l2 3a8.5 8.5 0 0 0 15-2"/></svg>
+          Check again
+        </button>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

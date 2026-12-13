@@ -1,0 +1,14 @@
+{
+  "name": "node-app-starter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Node.js web app with a temporary deployment check",
+  "main": "app.js",
+  "type": "commonjs",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node app.js",
+    "dev": "node --watch app.js",
+    "test": "node --test"
+  }
+}
