@@ -1,6 +1,6 @@
-# CALMAPIT · Planner preview
+# CALMAPIT · Planner preview 0.2
 
-This is the first working slice of the December 2026 blueprint. Open Singapore Adventure on Day 4 for the Marina Bay example. The illustration, identity and thumbnails come from the supplied design boards on pages 14–16. Some thumbnails are low resolution. The sample times, places and coordinates are illustrative.
+Open Singapore Adventure on Day 4 for the Marina Bay example. The illustration, identity and thumbnails come from the supplied design boards on pages 14–16. Some thumbnails are low resolution. The sample times, places and coordinates are illustrative.
 
 ## Try it
 
@@ -10,13 +10,21 @@ This is the first working slice of the December 2026 blueprint. Open Singapore A
 - Use the trip title to change trips, create another or edit the current trip. Search covers the current trip. Explore contains a Singapore catalogue. Journey links to directions. Together exports a calendar. Memories collects notes from planned activities.
 - **Share itinerary** downloads an ICS file with all stops, notes and coordinates. Events use local wall-clock times without a time zone. Importing this file into a calendar does not start automatic synchronisation. **Trip details** downloads a JSON copy. Both files can contain private information.
 
+## New in 0.2
+
+- Open **Home** or tap the trip title to see **My trips**. Choose a trip name to bring up its checklist. **Open** returns to its planner. Dates and countdowns use the device's local day.
+- **Duplicate** creates an independent itinerary from a new start date. It shifts all stops together and resets completed tasks. Archive and restore trips from the trip list.
+- **Trip details → Save a copy** exports one trip as JSON, including tasks. Use **Home → Import trip** to load it into this or another installation. Imported records receive new IDs, leaving earlier versions untouched. Accounts, cookies and passwords never travel with the file.
+- **Account** is in the planner sidebar or mobile menu. Creating a username and password moves that browser's saved guest trips into the new account. Signing in to an existing account keeps the guest collection separate. Sign out to return to guest mode. Sessions on other devices are revoked when you change a password.
+- Accounts belong to this installation only. A self-hosted copy uses a separate database. When upgrading the same installation, retain the private SQLite database, its key, and the original HTTPS origin. Back up first. On launch the server creates new tables without rewriting historical trips. Reload any open tabs after updating.
+
 ## Run
 
 Use Node.js 24 LTS, tested with 24.22.3. Node 22.13+ with built-in node:sqlite is also targeted. The ZIP includes a built dist directory, so the Node server needs no package installation for a first run.
 
 1. From the extracted directory run `npm start` and visit <http://localhost:3000/>. Use HTTPS outside localhost. Set PORT to select an alternate TCP port.
 2. For source development, or after a Git checkout without dist, run `npm ci`, `npm run build` and `npm start`. Restart the server after each production build. For hot reload run `npm run dev` in a second terminal while the backend runs on port 3000.
-3. Run `npm test` for backend and calendar tests using isolated temporary data. With Python Playwright and Chromium available, run `python qa/planner.py http://127.0.0.1:3000` against a **local test instance**. The script uses fresh browser sessions, creates sample records, and saves screenshots under qa/qa-results. Set the Chromium path in that script if necessary.
+3. Run `npm test` for backend, import, duplication and calendar tests using isolated temporary data. With Python Playwright and Chromium available, run `python qa/planner.py http://127.0.0.1:3000` and `python qa/accounts.py http://127.0.0.1:3000` against a **disposable local test instance**. The second test registers a temporary account in that database. Both scripts create sample records in fresh browser sessions. The planner test saves screenshots under qa/qa-results. Adjust the Chromium path in the planner script if necessary.
 
 ## cPanel staging
 
@@ -27,11 +35,13 @@ Use Node.js 24 LTS, tested with 24.22.3. Node 22.13+ with built-in node:sqlite i
 
 ## Architecture and limitations
 
-React, TypeScript and Vite build the UI. The CommonJS Node server stores independent trip collections in SQLite. A single activity record supplies each linked view. GET and PUT /api/trips use a revision number to prevent overwrites from stale tabs. The first visit shows a built-in demo until the first save. Only the last trip ID and selected date are retained in local storage.
+React, TypeScript and Vite build the UI. The CommonJS Node server stores independent trip collections in SQLite. A single activity record supplies each linked view. GET /api/trips returns the browser's current collection, its revision, a session-specific write scope and the optional username. PUT requires matching revision and scope so stale tabs cannot write to another user's data. The first visit shows the built-in demo until a save. Local storage remembers the most recent trip and day separately for guests and signed-in sessions, plus a random tab refresh signal.
 
-Use test data only. A signed HttpOnly browser cookie grants access for up to one year. Clearing cookies loses access. There is no account recovery, cross-device sync, or real sharing. Limitations include a 2 MiB collection, 100 trips per session, 90 days per trip and 1,000 activities per trip. There is no background deletion policy, so restrict access and clear test data before launch. This preview does not include payments, AI, live tracking, photo uploads or live provider integrations.
+Use test data and a unique test password. A guest has a signed HttpOnly cookie valid for up to a year. Losing it removes access to unclaimed guest trips. Account sessions use a separate revocable cookie lasting up to 30 days, and salted scrypt password hashes stay on the server. Logging into the same installation from a second browser loads the saved account trips. Reload to pick up edits made on other devices. There is no email verification, forgotten-password recovery, real-time collaboration, automated retention or self-service account deletion yet.
 
-Before public testing, decide on authentication, access control, retention and quotas. The blueprint proposes Supabase Auth and PostgreSQL with PostGIS. Evaluate them alongside the host's capabilities and migrate the storage adapter before adding multi-user editing. For Google integrations, use restricted credentials, per-user OAuth consent, time zones, stable event IDs, duplicate handling, sync conflict tests and billing limits.
+Limitations include a 2 MiB collection, 100 trips per collection, 90 days per trip, 100 tasks and 1,000 activities per trip. Account requests are throttled at eight attempts per username and 60 per socket address in ten minutes, with separate registration and verification buckets per username. A reverse proxy can cause clients to share an address limit. Check this and resource limits on the host. Restrict access during testing. The ZIP includes no database, sample accounts, credentials or workspace download endpoint. This preview does not include payments, AI, live tracking, photo uploads or Google service integrations.
+
+Before public testing, review account recovery, access control, retention and quotas. The blueprint proposes Supabase Auth and PostgreSQL with PostGIS. Evaluate them alongside the host's capabilities and migrate the storage adapter before adding multi-user editing. For Google integrations, use restricted credentials, per-user OAuth consent, time zones, stable event IDs, duplicate handling, sync conflict tests and billing limits.
 
 ## Maps and credits
 

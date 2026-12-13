@@ -1,6 +1,7 @@
 const { createReadStream, readdirSync } = require('node:fs');
 const { join } = require('node:path');
 const { TripStore } = require('./db');
+const { ApiError, browser, readTrips, saveTrips, authenticate } = require('./auth');
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 const MIME = new Map(Object.entries({
@@ -50,8 +51,14 @@ function validList(list, max, check) {
   return true;
 }
 
+const TRIP_KEYS = new Set(['id', 'title', 'destination', 'start', 'end', 'travellers', 'activities',
+  'archived', 'checklist']);
 function validTrip(trip) {
-  return Object.keys(trip).length === 7 && required(trip.title, 200) && required(trip.destination, 200) &&
+  return Object.keys(trip).every(key => TRIP_KEYS.has(key)) &&
+    (trip.archived === undefined || typeof trip.archived === 'boolean') &&
+    (trip.checklist === undefined || validList(trip.checklist, 100, item =>
+      Object.keys(item).length === 3 && required(item.title, 150) && typeof item.done === 'boolean')) &&
+    required(trip.title, 200) && required(trip.destination, 200) &&
     validDate(trip.start) && validDate(trip.end) && trip.start <= trip.end &&
     Date.parse(trip.end) - Date.parse(trip.start) < 90 * 86400000 && integer(trip.travellers, 99) &&
     validList(trip.activities, 1000, item =>
@@ -88,30 +95,21 @@ function sameOrigin(req) {
   }
 }
 
-async function trips(req, res, store) {
+async function api(req, res, store, action) {
   if (!sameOrigin(req)) return fail(res, 403, 'Cross-origin requests are not allowed');
-  const secure = req.socket.encrypted || req.headers['x-forwarded-proto']?.split(',')[0] === 'https' ||
-    process.env.NODE_ENV === 'production';
-  const name = secure ? '__Host-calmapit' : 'calmapit';
-  const cookie = req.headers.cookie?.split(/;\s*/).find(c => c.startsWith(name + '='));
-  const owner = store.owner(cookie?.slice(name.length + 1));
-  if (req.method !== 'PUT') {
-    if (owner) return json(res, 200, store.read(owner));
-    res.setHeader('Set-Cookie', name + '=' + store.newSession() +
-      '; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000' + (secure ? '; Secure' : ''));
-    return json(res, 200, { trips: null, revision: 0 });
-  }
-  if (!owner) return fail(res, 401, 'Reload the planner to start a session');
+  const client = browser(req, res);
+  if (req.method === 'GET' || req.method === 'HEAD') return json(res, 200, readTrips(store, client));
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     return fail(res, 415, 'Expected application/json');
   }
+  const limit = action ? 4096 : BODY_LIMIT;
   const chunks = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > BODY_LIMIT) {
+    if (size > limit) {
       req.resume();
-      return fail(res, 413, 'Trip collection exceeds 2 MiB');
+      return fail(res, 413, action ? 'Request exceeds 4 KiB' : 'Trip collection exceeds 2 MiB');
     }
     chunks.push(chunk);
   }
@@ -121,14 +119,15 @@ async function trips(req, res, store) {
   } catch {
     return fail(res, 400, 'Invalid JSON');
   }
-  if (!record(data) || !Number.isSafeInteger(data.revision) || data.revision < 0 ||
-      !validList(data.trips, 100, validTrip)) {
+  if (!record(data)) return fail(res, 400, 'Expected an object');
+  if (action) {
+    const result = await authenticate(store, client, action, data, req.socket.remoteAddress);
+    return json(res, 200, result);
+  }
+  if (!Number.isSafeInteger(data.revision) || data.revision < 0 || !validList(data.trips, 100, validTrip)) {
     return fail(res, 400, 'Invalid trip collection');
   }
-  if (!store.save(owner, data.revision, data.trips)) {
-    return fail(res, 409, 'Trips changed elsewhere. Reload before editing.');
-  }
-  json(res, 200, { revision: data.revision + 1 });
+  json(res, 200, saveTrips(store, client, data));
 }
 
 function createHandler(store, dist = join(__dirname, 'dist')) {
@@ -144,18 +143,22 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
       "img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://tile.openstreetmap.org"
     ].join('; '));
     const path = req.url.split('?', 1)[0];
-    const api = path === '/api/trips';
+    const action = /^\/api\/auth\/(login|register|logout|password)$/.exec(path)?.[1];
+    const collection = path === '/api/trips';
     const file = files.get(path);
-    if (!file && !api && path !== '/health') return fail(res, 404, 'Not found');
-    if (!['GET', 'HEAD'].includes(req.method) && !(api && req.method === 'PUT')) {
-      res.setHeader('Allow', api ? 'GET, HEAD, PUT' : 'GET, HEAD');
+    if (!file && !collection && !action && path !== '/health') return fail(res, 404, 'Not found');
+    const allowed = action ? ['POST'] : collection ? ['GET', 'HEAD', 'PUT'] : ['GET', 'HEAD'];
+    if (!allowed.includes(req.method)) {
+      res.setHeader('Allow', allowed.join(', '));
       return fail(res, 405, 'Method not allowed');
     }
     if (path === '/health') return json(res, 200, { status: 'ok' });
-    if (api) {
-      return trips(req, res, store).catch(error => {
-        console.error('Trip storage request failed', error.code);
-        if (!res.headersSent) fail(res, 500, 'Could not access trip storage');
+    if (collection || action) {
+      return api(req, res, store, action).catch(error => {
+        if (res.headersSent) return res.destroy();
+        if (error instanceof ApiError) return fail(res, error.status, error.message);
+        console.error('Planner API request failed', error.code);
+        fail(res, 500, 'Could not access planner data');
       });
     }
     res.setHeader('Content-Type', file.type);

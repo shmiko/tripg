@@ -19,4 +19,8 @@ export interface Trip {
   end: string
   travellers: number
   activities: Activity[]
+  archived?: boolean
+  checklist?: Task[]
 }
+
+export type Task = { id: string; title: string; done: boolean }

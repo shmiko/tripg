@@ -1,27 +1,39 @@
 import type { Trip } from './types'
 import { singapore } from './demo'
 
-let revision = 0
-export async function loadTrips(): Promise<Trip[]> {
+export type Workspace = {
+  trips: Trip[]
+  revision: number
+  scope: string
+  user: { username: string } | null
+}
+export async function loadTrips(): Promise<Workspace> {
   const res = await fetch('./api/trips')
   if (!res.ok) throw new Error('Could not load trips')
   const data = await res.json()
-  revision = data.revision
-  return data.trips?.length ? data.trips : [singapore]
+  if (!data.scope) throw new Error('Please update the server')
+  return { ...data, trips: data.trips?.length ? data.trips : [singapore] }
 }
-export async function saveTrips(trips: Trip[]) {
+
+export async function saveTrips(
+  trips: Trip[],
+  revision: number,
+  scope: string,
+): Promise<number> {
   const res = await fetch('./api/trips', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ trips, revision }),
+    body: JSON.stringify({ trips, revision, scope }),
   })
   if (!res.ok)
     throw new Error(
       res.status === 409
-        ? 'Another tab changed your trips. Reload to see the latest version.'
+        ? 'Your session or trips changed in another tab. Reload before saving.'
         : res.status === 401
           ? 'Your session expired. Check cookies and reload.'
-          : 'Could not save your changes. Review your details or try again.',
+          : res.status === 413
+            ? 'Your collection is too large to save. The preview limit is 2 MB.'
+            : 'Could not save your changes. Review your details or try again.',
     )
-  revision = (await res.json()).revision
+  return (await res.json()).revision
 }

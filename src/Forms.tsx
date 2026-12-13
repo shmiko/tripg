@@ -35,6 +35,7 @@ export function TripForm({ trip, save }: TripProps) {
         `Move “${outside.title}” into the new dates before changing the trip.`,
       )
     save({
+      ...trip,
       id: trip?.id || crypto.randomUUID(),
       title,
       destination,

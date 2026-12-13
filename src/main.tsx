@@ -21,8 +21,7 @@ import {
   Pencil,
   ArrowRight,
   Menu,
-  Check,
-  Globe2,
+  UserRound,
   Images,
 } from 'lucide-react'
 import { TripMap } from './Map'
@@ -38,7 +37,9 @@ import {
   ordered,
   download,
 } from './helpers'
-import { loadTrips, saveTrips } from './storage'
+import { loadTrips, saveTrips, type Workspace } from './storage'
+import { Account } from './Account'
+import { Dashboard, CopyForm, ImportForm, todayLocal } from './Dashboard'
 import { makeICS } from './calendar'
 import { singapore } from './demo'
 import type { Activity, Trip } from './types'
@@ -61,7 +62,9 @@ const views = [
 ] as const
 type View = (typeof views)[number][0]
 type Modal =
-  | 'Home'
+  | 'Account'
+  | 'Duplicate trip'
+  | 'Import trip'
   | 'Explore'
   | 'Journey'
   | 'Together'
@@ -126,14 +129,63 @@ function Dialog({
   )
 }
 
-function Planner({ initial }: { initial: Trip[] }) {
+function lastView(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function Planner({ workspace }: { workspace: Workspace }) {
+  const { trips: initial, user, scope } = workspace
+  const revision = useRef(workspace.revision)
+  // Guest and account collections can both contain the same sample trip.
+  const viewPrefix = user ? 'signed-in-' : ''
+  const [home, setHome] = useState(location.hash === '#home')
+  const [target, setTarget] = useState<Trip>()
+  useEffect(() => {
+    const changed = (e: StorageEvent) => {
+      if (e.key === 'calmapit-session') location.reload()
+    }
+    const restored = (e: PageTransitionEvent) => {
+      if (e.persisted) location.reload()
+    }
+    const navigate = () => {
+      setHome(location.hash === '#home')
+      setModal(null)
+      setExpanded(false)
+    }
+    window.addEventListener('storage', changed)
+    window.addEventListener('pageshow', restored)
+    window.addEventListener('hashchange', navigate)
+    return () => {
+      window.removeEventListener('storage', changed)
+      window.removeEventListener('pageshow', restored)
+      window.removeEventListener('hashchange', navigate)
+    }
+  }, [])
+  function screen(dashboard: boolean) {
+    if (home !== dashboard) {
+      history.pushState(
+        null,
+        '',
+        dashboard ? '#home' : location.pathname + location.search,
+      )
+      setHome(dashboard)
+    }
+    setExpanded(false)
+    setModal(null)
+  }
   const [trips, setTrips] = useState(initial)
   const [trip, setTrip] = useState(
-    initial.find((t) => t.id === localStorage.getItem('trip')) ?? initial[0],
+    () =>
+      initial.find((t) => t.id === lastView(viewPrefix + 'trip')) ??
+      initial.find((t) => !t.archived) ??
+      initial[0],
   )
   const [date, setDate] = useState(
     () =>
-      dates(trip).find((d) => d === localStorage.getItem('date')) ||
+      dates(trip).find((d) => d === lastView(viewPrefix + 'date')) ||
       (trip.id === 'singapore' && dates(trip)[3]) ||
       trip.start,
   )
@@ -154,9 +206,13 @@ function Planner({ initial }: { initial: Trip[] }) {
   const gallery = isSG ? sights : list.filter((a) => a.image)
   const picked = stops.find((a) => a.id === selected)
   useEffect(() => {
-    localStorage.setItem('trip', trip.id)
-    localStorage.setItem('date', date)
-  }, [trip, date])
+    try {
+      localStorage.setItem(viewPrefix + 'trip', trip.id)
+      localStorage.setItem(viewPrefix + 'date', date)
+    } catch {
+      /* Remembering the current view is optional. */
+    }
+  }, [trip, date, viewPrefix])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !modal) setExpanded(false)
@@ -169,10 +225,15 @@ function Planner({ initial }: { initial: Trip[] }) {
     const timeout = setTimeout(() => setNotice(''), 2500)
     return () => clearTimeout(timeout)
   }, [notice])
-  function open(m: Modal | null) {
+  function open(m: Modal | 'Home' | null, subject?: Trip) {
     if (!busy) {
       setError('')
       setQuery('')
+      setTarget(subject)
+      if (m === 'Home') {
+        screen(true)
+        return
+      }
       setModal(m)
     }
   }
@@ -181,6 +242,7 @@ function Planner({ initial }: { initial: Trip[] }) {
     setSelected('')
   }
   function go(t: Trip, d = t.start) {
+    screen(false)
     setTrip(t)
     setDay(d)
     setExpanded(false)
@@ -192,17 +254,24 @@ function Planner({ initial }: { initial: Trip[] }) {
     d: string,
     selectId = '',
     msg = 'Changes saved',
+    stayHome = false,
   ) {
-    if (busy) return
+    if (busy) return false
     const next = trips.some((x) => x.id === t.id)
       ? trips.map((x) => (x.id === t.id ? t : x))
       : [t, ...trips]
     setBusy(true)
     setError('')
     try {
-      await saveTrips(next)
+      revision.current = await saveTrips(next, revision.current, scope)
       setTrips(next)
-      if (t.id !== trip.id) go(t, d)
+      if (stayHome) {
+        if (t.id === trip.id) {
+          setTrip(t)
+          if (!dates(t).includes(date)) setDay(t.start)
+        }
+        setModal(null)
+      } else if (t.id !== trip.id) go(t, d)
       else {
         setTrip(t)
         setDate(d)
@@ -210,10 +279,12 @@ function Planner({ initial }: { initial: Trip[] }) {
         setModal(null)
       }
       setNotice(msg)
+      return true
     } catch (e) {
       setError(
         e instanceof Error ? e.message : 'Unable to save. Please try again.',
       )
+      return false
     } finally {
       setBusy(false)
     }
@@ -272,6 +343,7 @@ function Planner({ initial }: { initial: Trip[] }) {
     setSelected(a.id)
   }
   function viewStop(a: Activity) {
+    screen(false)
     open(null)
     setDate(a.date)
     setSelected(a.id)
@@ -294,10 +366,10 @@ function Planner({ initial }: { initial: Trip[] }) {
       {nav.map(([name, Icon]) => (
         <button
           key={name}
-          className={name === 'Planner' ? 'active' : ''}
+          className={name === (home ? 'Home' : 'Planner') ? 'active' : ''}
           onClick={() => {
             if (name === 'Planner') {
-              open(null)
+              screen(false)
               setView(
                 matchMedia('(max-width:760px)').matches ? 'Itinerary' : 'Map',
               )
@@ -373,8 +445,8 @@ function Planner({ initial }: { initial: Trip[] }) {
     )
   }
   const heading =
-    modal === 'Home'
-      ? 'My trips'
+    modal === 'Account'
+      ? 'Your account'
       : modal === 'Search'
         ? 'Search itinerary'
         : modal === 'Explore'
@@ -397,137 +469,178 @@ function Planner({ initial }: { initial: Trip[] }) {
           CALMAPIT
         </button>
         {navigation}
-        <div className="aside-extra">
-          <button onClick={() => open('New trip')}>
-            <Plus />
-            New trip
-          </button>
-        </div>
+        {!home && (
+          <div className="aside-extra">
+            <button onClick={() => open('New trip')}>
+              <Plus />
+              New trip
+            </button>
+            <button
+              aria-label="Account"
+              title="Account"
+              onClick={() => open('Account')}
+            >
+              <UserRound />
+              <span className="user-title">{user?.username || 'Account'}</span>
+            </button>
+          </div>
+        )}
         <div className="art" />
       </aside>
-      <main>
-        <header className={isSG ? 'sg' : ''}>
-          <button
-            className="mobile menu"
-            title="Menu"
-            onClick={() => open('Menu')}
-          >
-            <Menu />
-          </button>
-          <div className="trip-head">
+      {home ? (
+        <Dashboard
+          trips={trips}
+          user={user}
+          busy={busy}
+          show={open}
+          visit={(t) =>
+            go(
+              t,
+              t.id === trip.id
+                ? date
+                : dates(t).includes(todayLocal())
+                  ? todayLocal()
+                  : t.start,
+            )
+          }
+          edit={(t) => open('Edit trip', t)}
+          copy={(t) => open('Duplicate trip', t)}
+          change={(t) => persist(t, t.start, '', '', true)}
+        />
+      ) : (
+        <main>
+          <header className={isSG ? 'sg' : ''}>
             <button
-              className="title"
-              title="Switch trip"
-              onClick={() => open('Home')}
+              className="mobile menu"
+              title="Menu"
+              onClick={() => open('Menu')}
             >
-              <h1>{trip.title}</h1>
-              <ChevronDown />
+              <Menu />
             </button>
-            <div className="meta">
-              <button onClick={() => open('Edit trip')}>
-                <CalendarDays />
-                {range(trip)}
+            <div className="trip-head">
+              <button
+                className="title"
+                title="Switch trip"
+                onClick={() => open('Home')}
+              >
+                <h1>{trip.title}</h1>
+                <ChevronDown />
               </button>
-              <button onClick={() => open('Edit trip')}>
-                <Users />
-                {trip.travellers}{' '}
-                {trip.travellers === 1 ? 'traveller' : 'travellers'}
+              <div className="meta">
+                <button onClick={() => open('Edit trip')}>
+                  <CalendarDays />
+                  {range(trip)}
+                </button>
+                <button onClick={() => open('Edit trip')}>
+                  <Users />
+                  {trip.travellers}{' '}
+                  {trip.travellers === 1 ? 'traveller' : 'travellers'}
+                </button>
+              </div>
+            </div>
+            <div className="tools">
+              <button title="Search itinerary" onClick={() => open('Search')}>
+                <Search />
+              </button>
+              <button title="Share itinerary" onClick={() => open('Together')}>
+                <Share2 />
+              </button>
+              <button
+                className="avatar"
+                title="Trip details"
+                onClick={() => open('Trip details')}
+              >
+                <img src={photo('sunset')} alt="Trip details" />
+                <ChevronDown />
               </button>
             </div>
-          </div>
-          <div className="tools">
-            <button title="Search itinerary" onClick={() => open('Search')}>
-              <Search />
-            </button>
-            <button title="Share itinerary" onClick={() => open('Together')}>
-              <Share2 />
-            </button>
-            <button
-              className="avatar"
-              title="Trip details"
-              onClick={() => open('Trip details')}
-            >
-              <img src={photo('sunset')} alt="Trip details" />
-              <ChevronDown />
-            </button>
-          </div>
-        </header>
-        <div className={'workspace view-' + view}>
-          <div className="mobile mob-tabs">{tabs}</div>
-          <Timeline {...schedule} stops={stops} />
-          <div className="right">
-            <div className="panel workview">
-              <div className="toolbar">{tabs}</div>
-              <div className="mobile mob-days">
-                <Days {...schedule} />
-              </div>
-              {view === 'Map' ? (
-                <div className="mapwrap">
-                  <TripMap
-                    key={trip.id}
-                    destination={trip.destination}
-                    stops={stops}
-                    selected={selected}
-                    choose={(id) => {
-                      const a = stops.find((a) => a.id === id)
-                      if (a) select(a)
-                    }}
-                    add={(lat, lng) => add(date, lat, lng)}
-                    expanded={expanded}
-                    expand={() => setExpanded(!expanded)}
-                    singapore={isSG}
-                  />
-                  {picked && (
-                    <button
-                      className="preview-stop"
-                      onClick={() => detail(picked)}
-                    >
-                      {picked.image && <img src={photo(picked.image)} alt="" />}
-                      <span>
-                        <strong>{picked.title}</strong>
-                        <small>{clock(picked.time)} · View details</small>
-                      </span>
-                      <ChevronRight />
-                    </button>
-                  )}
+          </header>
+          <div className={'workspace view-' + view}>
+            <div className="mobile mob-tabs">{tabs}</div>
+            <Timeline {...schedule} stops={stops} />
+            <div className="right">
+              <div className="panel workview">
+                <div className="toolbar">{tabs}</div>
+                <div className="mobile mob-days">
+                  <Days {...schedule} />
                 </div>
-              ) : (
-                <Schedule {...schedule} monthView={view === 'Calendar'} />
+                {view === 'Map' ? (
+                  <div className="mapwrap">
+                    <TripMap
+                      key={trip.id}
+                      destination={trip.destination}
+                      stops={stops}
+                      selected={selected}
+                      choose={(id) => {
+                        const a = stops.find((a) => a.id === id)
+                        if (a) select(a)
+                      }}
+                      add={(lat, lng) => add(date, lat, lng)}
+                      expanded={expanded}
+                      expand={() => setExpanded(!expanded)}
+                      singapore={isSG}
+                    />
+                    {picked && (
+                      <button
+                        className="preview-stop"
+                        onClick={() => detail(picked)}
+                      >
+                        {picked.image && (
+                          <img src={photo(picked.image)} alt="" />
+                        )}
+                        <span>
+                          <strong>{picked.title}</strong>
+                          <small>{clock(picked.time)} · View details</small>
+                        </span>
+                        <ChevronRight />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <Schedule {...schedule} monthView={view === 'Calendar'} />
+                )}
+              </div>
+              {gallery.length > 0 && (
+                <section className="gallery">
+                  <div className="row">
+                    <h3>{isSG ? 'Singapore highlights' : 'Trip highlights'}</h3>
+                    <button onClick={() => open(isSG ? 'Explore' : 'Memories')}>
+                      View all <ArrowRight />
+                    </button>
+                  </div>
+                  <div className="photos">
+                    {gallery.slice(0, 5).map((a) => (
+                      <button
+                        key={a.id}
+                        onClick={() => detail(a)}
+                        title={a.title}
+                      >
+                        <img
+                          src={photo(a.image === 'marina' ? 'hotel' : a.image)}
+                          alt={a.title}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </section>
               )}
             </div>
-            {gallery.length > 0 && (
-              <section className="gallery">
-                <div className="row">
-                  <h3>{isSG ? 'Singapore highlights' : 'Trip highlights'}</h3>
-                  <button onClick={() => open(isSG ? 'Explore' : 'Memories')}>
-                    View all <ArrowRight />
-                  </button>
-                </div>
-                <div className="photos">
-                  {gallery.slice(0, 5).map((a) => (
-                    <button
-                      key={a.id}
-                      onClick={() => detail(a)}
-                      title={a.title}
-                    >
-                      <img
-                        src={photo(a.image === 'marina' ? 'hotel' : a.image)}
-                        alt={a.title}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
           </div>
-        </div>
-      </main>
+        </main>
+      )}
       {modal && (
         <Dialog key={modal} title={heading || ''} close={() => open(null)}>
           <fieldset disabled={busy}>
             {modal === 'Menu' && (
               <>
                 {navigation}
+                <button
+                  className="menu-account"
+                  onClick={() => open('Account')}
+                >
+                  <UserRound />
+                  Account
+                </button>
                 <div className="actions">
                   <button onClick={() => open('Trip details')}>
                     Trip details
@@ -539,51 +652,18 @@ function Planner({ initial }: { initial: Trip[] }) {
                 </div>
               </>
             )}
-            {modal === 'Home' && (
-              <>
-                <div className="results">
-                  {trips.map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => go(t, t.id === trip.id ? date : t.start)}
-                    >
-                      {t.id === 'singapore' ? (
-                        <img src={photo('marina')} alt="" />
-                      ) : (
-                        <Globe2 />
-                      )}
-                      <span>
-                        <strong>{t.title}</strong>
-                        <small>
-                          {range(t)} · {t.activities.length} stops
-                        </small>
-                      </span>
-                      {t.id === trip.id ? <Check /> : <ChevronRight />}
-                    </button>
-                  ))}
-                </div>
-                <div className="actions">
-                  <button onClick={() => open('Edit trip')}>
-                    <Pencil /> Edit trip
-                  </button>
-                  <button className="primary" onClick={() => open('New trip')}>
-                    <Plus />
-                    New trip
-                  </button>
-                </div>
-              </>
+            {modal === 'Account' && <Account user={user} scope={scope} />}
+            {modal === 'Duplicate trip' && target && (
+              <CopyForm
+                trip={target}
+                save={(t) => persist(t, t.start, '', 'Trip duplicated')}
+              />
             )}
-            {modal === 'Home' &&
-              document.querySelector('meta[name=workspace-download]') && (
-                <a
-                  className="workspace-download"
-                  href="./calmapit.zip"
-                  download
-                >
-                  <Download />
-                  Download project ZIP
-                </a>
-              )}
+            {modal === 'Import trip' && (
+              <ImportForm
+                save={(t) => persist(t, t.start, '', 'Trip imported')}
+              />
+            )}
             {modal === 'Trip details' && (
               <>
                 <h3>{trip.title}</h3>
@@ -592,9 +672,9 @@ function Planner({ initial }: { initial: Trip[] }) {
                   stops
                 </p>
                 <p>
-                  Trips are saved on this server and linked to a cookie in this
-                  browser. Clearing it removes your access. Keep a copy of
-                  important plans.
+                  {user
+                    ? 'Saved to your account on this server. Keep a copy of important plans.'
+                    : 'Guest trips are linked to this browser. Create an account to open them on another device, or save a copy before clearing cookies.'}
                 </p>
                 <div className="actions">
                   <button onClick={() => open('Edit trip')}>
@@ -618,13 +698,16 @@ function Planner({ initial }: { initial: Trip[] }) {
             )}
             {(modal === 'New trip' || modal === 'Edit trip') && (
               <TripForm
-                trip={modal === 'Edit trip' ? trip : undefined}
+                trip={modal === 'Edit trip' ? (target ?? trip) : undefined}
                 save={(t) =>
                   persist(
                     t,
                     t.id === trip.id && dates(t).includes(date)
                       ? date
                       : t.start,
+                    '',
+                    'Trip saved',
+                    home && modal === 'Edit trip',
                   )
                 }
               />
@@ -809,7 +892,7 @@ function Planner({ initial }: { initial: Trip[] }) {
 
 const root = createRoot(document.getElementById('root')!)
 loadTrips()
-  .then((initial) => root.render(<Planner initial={initial} />))
+  .then((initial) => root.render(<Planner workspace={initial} />))
   .catch(() =>
     root.render(
       <div className="load-error">

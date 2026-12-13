@@ -41,16 +41,21 @@ const trip = {
   start: '2025-07-12', end: '2025-07-19', travellers: 4, activities: [activity]
 };
 const get = (cookie = '') => fetch(base + '/api/trips', { headers: { cookie } });
+const scopes = new Map();
 const put = (cookie, trips, revision = 0) => fetch(base + '/api/trips', {
   method: 'PUT', headers: { cookie, 'content-type': 'application/json' },
-  body: JSON.stringify({ trips, revision })
+  body: JSON.stringify({ trips, revision, scope: scopes.get(cookie) })
 });
 async function session() {
   const r = await get();
-  assert.deepEqual(await r.json(), { trips: null, revision: 0 });
+  const { scope, ...data } = await r.json();
+  assert.ok(scope);
+  assert.deepEqual(data, { trips: null, revision: 0, user: null });
   const set = r.headers.get('set-cookie');
   assert.match(set, /HttpOnly; SameSite=Strict/);
-  return set.split(';')[0];
+  const cookie = set.split(';')[0];
+  scopes.set(cookie, scope);
+  return cookie;
 }
 
 test('health is uncached, supports HEAD and exposes no settings', async () => {
@@ -77,7 +82,7 @@ test('only app entry and known static assets are public', async () => {
   }
 });
 
-test('only the trip collection accepts writes', async () => {
+test('static files, health and trips reject POST requests', async () => {
   for (const path of ['/health', '/', '/api/trips']) {
     const response = await fetch(base + path, { method: 'POST' });
     assert.equal(response.status, 405);
@@ -90,8 +95,8 @@ test('saved trips survive opening a new connection and are scoped to a single co
   assert.deepEqual(await (await put(alice, [trip])).json(), { revision: 1 });
   const bob = await session();
   const state = { trips: [trip], revision: 1 };
-  assert.deepEqual(await (await get(alice)).json(), state);
-  assert.deepEqual(await (await get(bob)).json(), { trips: null, revision: 0 });
+  assert.deepEqual(await (await get(alice)).json(), { ...state, user: null, scope: scopes.get(alice) });
+  assert.deepEqual(await (await get(bob)).json(), { user: null, scope: scopes.get(bob), trips: null, revision: 0 });
   const another = new TripStore(dbPath);
   try {
     assert.deepEqual(another.read(another.owner(alice.split('=')[1])), state);
@@ -100,7 +105,7 @@ test('saved trips survive opening a new connection and are scoped to a single co
   }
   // Removing all trips is distinct from a first visit.
   assert.equal((await put(alice, [], 1)).status, 200);
-  assert.deepEqual(await (await get(alice)).json(), { trips: [], revision: 2 });
+  assert.deepEqual(await (await get(alice)).json(), { user: null, scope: scopes.get(alice), trips: [], revision: 2 });
 });
 
 test('parallel tabs cannot overwrite a newer revision on first save or update', async () => {
@@ -110,7 +115,7 @@ test('parallel tabs cannot overwrite a newer revision on first save or update', 
     const replies = await Promise.all(choices.map(value => put(cookie, value, revision)));
     assert.deepEqual(replies.map(r => r.status).sort(), [200, 409]);
     const saved = choices[replies.findIndex(r => r.ok)];
-    assert.deepEqual(await (await get(cookie)).json(), { trips: saved, revision: revision + 1 });
+    assert.deepEqual(await (await get(cookie)).json(), { user: null, scope: scopes.get(cookie), trips: saved, revision: revision + 1 });
   }
 });
 
@@ -122,7 +127,8 @@ test('HTTPS uses a host-only secure cookie and invalid sessions cannot write', a
   const invalid = cookie.slice(0, -1) + (cookie.endsWith('a') ? 'b' : 'a');
   assert.equal((await put(invalid, [trip])).status, 401);
   assert.equal((await put(cookie, [trip])).status, 200);
-  assert.deepEqual(await (await get(invalid)).json(), { trips: null, revision: 0 });
+  const fresh = await (await get(invalid)).json();
+  assert.deepEqual(fresh, { user: null, scope: fresh.scope, trips: null, revision: 0 });
 });
 
 test('rejects cross-site access and malformed requests before storage', async () => {
@@ -136,7 +142,7 @@ test('rejects cross-site access and malformed requests before storage', async ()
   assert.equal((await send({})).status, 415);
   assert.equal((await send(json, '{')).status, 400);
   assert.equal((await send(json, 'a'.repeat(2 * 1024 * 1024 + 1))).status, 413);
-  assert.deepEqual(await (await get(cookie)).json(), { trips: null, revision: 0 });
+  assert.deepEqual(await (await get(cookie)).json(), { user: null, scope: scopes.get(cookie), trips: null, revision: 0 });
 });
 
 test('validates dates, times, IDs, coordinates and limits without advancing revision', async () => {
@@ -153,4 +159,47 @@ test('validates dates, times, IDs, coordinates and limits without advancing revi
   assert.equal((await put(cookie, [trip], -1)).status, 400);
   const unplaced = { ...activity, location: '', lat: null, lng: null, image: '' };
   assert.equal((await put(cookie, [{ ...trip, activities: [unplaced] }])).status, 200);
+});
+
+test('archived trips and unique checklist entries round-trip, older trips remain valid', async () => {
+  const cookie = await session();
+  const item = { id: 'item', title: 'Pack bags', done: true };
+  const archived = { ...trip, archived: true, checklist: [item] };
+  const invalid = [
+    { archived: 1 }, { checklist: null }, { checklist: [item, item] },
+    { checklist: [{ ...item, title: ' ' }] }, { checklist: [{ ...item, done: 1 }] },
+    { checklist: [{ ...item, title: 'a'.repeat(151) }] },
+    { checklist: Array.from({ length: 101 }, (_, i) => ({ ...item, id: String(i) })) }
+  ];
+  for (const change of invalid) assert.equal((await put(cookie, [{ ...trip, ...change }])).status, 400);
+  assert.equal((await put(cookie, [archived])).status, 200);
+  assert.deepEqual((await (await get(cookie)).json()).trips, [archived]);
+  assert.equal((await put(cookie, [trip], 1)).status, 200);
+  assert.deepEqual((await (await get(cookie)).json()).trips, [trip]);
+});
+
+test('existing signed guest cookies and saved trips work after the account schema migration', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { createHmac, randomBytes } = require('node:crypto');
+  const file = join(dir, 'legacy.sqlite');
+  const key = randomBytes(32);
+  const owner = randomBytes(32).toString('base64url');
+  const token = owner + '.' + createHmac('sha256', key).update(owner).digest('base64url');
+  const legacy = new DatabaseSync(file);
+  legacy.exec(`
+    CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), cookie_key BLOB NOT NULL);
+    CREATE TABLE collections (owner TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+      trips TEXT NOT NULL, updated_at INTEGER NOT NULL);
+  `);
+  legacy.prepare('INSERT INTO settings VALUES (1, ?)').run(key);
+  legacy.prepare('INSERT INTO collections VALUES (?, 5, ?, unixepoch())').run(owner, JSON.stringify([trip]));
+  legacy.close();
+  const upgraded = new TripStore(file);
+  try {
+    const identity = upgraded.identity(token, null);
+    assert.equal(identity.user, null);
+    assert.deepEqual(upgraded.read(identity.owner), { trips: [trip], revision: 5 });
+  } finally {
+    upgraded.close();
+  }
 });
