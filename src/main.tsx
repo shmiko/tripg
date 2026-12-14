@@ -62,9 +62,9 @@ const nav = [
   ['Memories', BookOpen],
 ] as const
 const views = [
-  ['Itinerary', List],
-  ['Map', MapIcon],
   ['Calendar', CalendarDays],
+  ['Map', MapIcon],
+  ['Itinerary', List],
 ] as const
 type View = (typeof views)[number][0]
 type Modal =
