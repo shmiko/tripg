@@ -2,6 +2,10 @@
 
 Use **calmapit-0.4.0-cpanel.zip** for a fresh staging installation. This archive includes the compiled frontend, Node server and a dependency lockfile. Run **NPM Install** once for the MySQL driver. No frontend build is needed on the host. Keep the project ZIP for development.
 
+### Updating a GitHub installation
+
+The repository includes the built `dist/` folder. If the Node app is already configured and `/health` returns `{"status":"ok"}`, pull and deploy the updated branch into the active application root. Keep existing database and environment settings. If Git reports that untracked files would be overwritten, back up the manually uploaded `dist/` folder outside the checkout first. Ensure `dist/index.html` is present next to the `assets/` and `images/` directories inside `dist/`. Restart the Node app so it indexes the new files, then reload the subdomain root.
+
 ## 1. Prepare a private app folder
 
 1. Choose a dedicated HTTPS subdomain and enable **Force HTTPS Redirect**. Keep its public document root empty except for cPanel-managed files. Disable directory indexing and restrict access for testing.
@@ -53,7 +57,7 @@ Remove any obsolete CALMAPIT_DB file path from this installation. If required by
 ## Troubleshooting
 
 - **503** — Review the application error log. Check NPM Install, exact database prefix, host, password and database user privileges. A missing database or failed connection returns a generic storage error. Check which variables are visible to Passenger.
-- **Health works but home is missing** — Verify dist/index.html, re-extract the complete cPanel package in a fresh folder and restart. A GitHub source checkout needs a separate frontend build.
+- **Health works but home is missing** — Check that the deployed folder containing `app.js` also contains `dist/index.html`. Include the full `dist/` directory in your deployment and restart Passenger.
 - **Directory listing** — Check the subdomain mapping, root and Passenger configuration. The URL path should be blank. Keep all private app files outside the public document root.
 - **Repeated staging prompt** — Confirm the web server forwards the Authorization header to Passenger. Use an equivalent host protection if necessary.
 - **Login or saving fails** — Check HTTPS, cookies, database permissions and resource limits. A shared proxy address may trigger the login rate limit. The app uses up to three MySQL connections per process. Allow more than 2 MiB per database packet.

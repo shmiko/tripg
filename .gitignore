@@ -8,7 +8,8 @@ coverage/
 tmp/
 *.zip
 data/
-dist/
+# cPanel serves the tracked root dist folder directly.
+/dist/**/*.map
 qa/qa-results/
 release/
 __pycache__/
