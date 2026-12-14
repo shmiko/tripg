@@ -41,6 +41,10 @@ def watch(page, errors, external):
 def launch(page):
     page.goto(URL, wait_until='domcontentloaded')
     expect(page.locator('body')).to_contain_text('Singapore Adventure')
+    check_planner_tabs(page)
+
+def check_planner_tabs(page):
+    expect(page.locator('.workspace .tabs button:visible')).to_have_text(['Calendar', 'Map', 'Itinerary'])
 
 def trip_data(page):
     response = page.request.get(URL + '/api/trips')
@@ -152,6 +156,7 @@ def responsive(page):
     for width, height in [(1024, 768), (768, 1024), (390, 844), (320, 640)]:
         page.set_viewport_size({'width':width, 'height':height})
         page.wait_for_timeout(275)
+        check_planner_tabs(page)
         snap(page, f'width-{width}')
     page.set_viewport_size({'width':390,'height':844})
     page.reload(wait_until='domcontentloaded')
