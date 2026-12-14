@@ -232,3 +232,24 @@ test('saved places reject invalid fields, duplicate IDs, scheduled data and over
   }
   assert.equal((await (await get(cookie)).json()).revision, 0);
 });
+
+test('a checkout serves the planner and its entry assets without a build step', async t => {
+  const app = createServer(createHandler(store));
+  t.after(() => app.close());
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const home = await fetch('http://127.0.0.1:' + app.address().port + '/');
+  assert.equal(home.status, 200, 'Expected dist/index.html in the checkout');
+  const html = await home.text();
+  assert.match(html, /<title>CALMAPIT/);
+  const assets = Array.from(html.matchAll(/(?:src|href)="([^"]+)"/g), match => match[1]);
+  for (const ext of ['.js', '.css']) {
+    assert.ok(assets.some(asset => asset.endsWith(ext)), 'Missing entry asset ' + ext);
+  }
+  for (const asset of assets) {
+    const url = new URL(asset, home.url);
+    assert.equal(url.origin, new URL(home.url).origin);
+    const response = await fetch(url, { method: 'HEAD' });
+    assert.equal(response.status, 200, asset);
+  }
+});
