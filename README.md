@@ -15,6 +15,10 @@ The cPanel ZIP defaults to MySQL. Follow [the installation guide](CPANEL.md) to 
 
 The source project keeps SQLite as the default on compatible Node versions. For MySQL, install dependencies, set CALMAPIT_DB_DRIVER=mysql, CALMAPIT_DB_NAME, CALMAPIT_DB_USER and CALMAPIT_DB_PASSWORD in the process environment, and run the preflight. The local database endpoint defaults to 127.0.0.1 on port 3306. Startup errors never switch a MySQL installation to SQLite. Changing drivers does not move your data. See CPANEL.md for offline migration.
 
+### Automatic deployment
+
+[Set up cPanel updates from GitHub](DEPLOY.md) for the staging installation. Only revisions on `main` are eligible. Keep the built frontend in Git and review all changes before merging.
+
 ## Planner features
 
 - Open **Explore**, search for a city or attraction, then bookmark it or tap **+** to schedule a visit. **Saved** keeps up to 300 places per trip. The built-in guide has 100 curated places plus the Singapore demo stops and a searchable city index. Coordinates are approximate. There is no live availability check.

@@ -1,0 +1,60 @@
+# Automatic updates for tripg.calmapit.com
+
+After setup, cPanel checks the public `shmiko/tripg` repository every five minutes. A change on **main** is a deployment instruction. Protect that branch, restrict who can push, and review and test PRs before merging. The updater does not wait for GitHub checks. It runs its own checks on the host. No GitHub token, SSH key, staging password or database credentials belong in cron.
+
+## One-time setup
+
+Start after the deployment PR is merged. Back up the existing private app folder and MariaDB database. Confirm the working site and [health check](https://tripg.calmapit.com/health) with your staging login. Disable other automatic pulls into the same folder.
+
+1. In **Setup Node.js App**, open **tripg.calmapit.com**. Note the exact **Application root**. These examples use `tripg`. Replace that folder name everywhere below if yours differs. The private application root must be outside every public document root.
+2. In **File Manager**, open that folder and confirm it contains the working `app.js`. Upload just [deploy.sh](https://github.com/shmiko/tripg/raw/refs/heads/main/deploy.sh) and [passenger.js](https://github.com/shmiko/tripg/raw/refs/heads/main/passenger.js) from the reviewed main branch alongside it. Save the raw files with those exact names and Unix line endings. Keep all existing files, the node_modules symlink and environment settings. These two files stay in place across releases. Update them manually if a future PR changes the launcher or updater.
+3. In **Terminal**, run the check below. Without Terminal, use **Cron Jobs** with the temporary check command below, inspect the log in File Manager after the first run, then remove that job. Wait for **Check passed. No activation.** before continuing.
+4. In **Setup Node.js App** change only **Application startup file** from `app.js` to `passenger.js`. Save and restart. The launcher starts your existing copy until the first activation. Confirm the planner and signed-in health check still work.
+5. In **Cron Jobs**, enter the permanent command below. Use **Once Per Five Minutes** or a slower interval allowed by your host. Leave just one permanent job.
+6. After the first run, open `tripg-deploy.log` in your cPanel home directory. Look for **Healthy** and the main commit ID. Reload the planner, sign in and verify an existing trip and `/health`. If the log shows **Restored**, see recovery below.
+
+### Terminal check
+
+```bash
+/bin/bash "$HOME/tripg/deploy.sh" check
+```
+
+### Temporary check without Terminal
+
+```bash
+/bin/bash "$HOME/tripg/deploy.sh" check >> "$HOME/tripg-deploy.log" 2>&1
+```
+
+### Permanent cron job
+
+Use minute `*/5` and `*` in the other four fields. Enter only this line in **Command**.
+
+```bash
+/bin/bash "$HOME/tripg/deploy.sh" update >> "$HOME/tripg-deploy.log" 2>&1
+```
+
+The script auto-detects one CloudLinux Node environment under `$HOME/nodevenv/<application-root>/<version>/bin`. If multiple versions exist or the wrong version appears in the check, prepend the matching bin directory to PATH in both commands. For example, for Node 24 use `PATH="$HOME/nodevenv/tripg/24/bin:$PATH" /bin/bash "$HOME/tripg/deploy.sh" check`. Prefer Node 24 or supported 22.13+ in 22.x. Node 20.20.2 is for private testing only.
+
+The host needs Git, Bash, npm, Node, flock, timeout, OpenSSL, curl, local loopback access, outbound HTTPS to GitHub, the npm registry and the subdomain, and Passenger support for `tmp/restart.txt`. If your host disables cron or Passenger file restarts, keep using the [manual procedure](CPANEL.md) until the host enables them. Allow disk space for the original, current, previous and incoming versions. Review and rotate the private log periodically.
+
+## How a release works
+
+- For frontend changes, run `npm run build` and commit the resulting `dist/` with the source. Test with Node 24 using `npm test` and `bash qa/deploy.sh`. The rehearsal uses a temporary Git repository, a local worker and a simulated database by default.
+- Cron locks out overlapping runs. For a new main commit it downloads a separate copy into `.calmapit-deploy/`, installs locked runtime dependencies with lifecycle scripts disabled, checks the homepage and entry assets, and rechecks main. It never runs npm in the original application directory.
+- The launcher reads an atomically replaced pointer. Cron requests a Passenger restart and calls the HTTPS health URL. The selected worker must handle this specific request and confirm the database is healthy via a private file. Basic authentication remains active. A stale response or login prompt alone cannot succeed.
+- A preparation error leaves the current release selected and retries on the next check. A failed activation restores the old pointer, requests another restart and blocks that failed commit until a new commit or a manual retry. An interruption mid-switch restores the saved pointer on the next run. Verify recovery on the site because Passenger restart behavior depends on the host.
+
+## Recovery
+
+From Terminal, use these commands individually as needed. With Cron Jobs alone, edit the permanent job to replace `update` with the desired action for a single run. **Remove the job before repeating a rollback.** A rollback swaps the two releases.
+
+| Action | Command |
+| --- | --- |
+| See selected and previous revisions | `/bin/bash "$HOME/tripg/deploy.sh" status` |
+| Pause automatic updates | `/bin/bash "$HOME/tripg/deploy.sh" pause` |
+| Select the previous version and pause | `/bin/bash "$HOME/tripg/deploy.sh" rollback` |
+| Clear the failed revision and allow updates | `/bin/bash "$HOME/tripg/deploy.sh" resume` |
+
+After a rollback, correct or revert the change on GitHub before resuming. Restore the permanent cron command after a one-off action. If the launcher fails, remove the cron job, set **Application startup file** back to **app.js** and restart in cPanel. This returns to the original upload. Check the Passenger log and database settings before re-enabling updates.
+
+Rollback changes code only. It cannot undo database changes. Pause updates before schema changes that need a migration, make a database backup and plan recovery separately.
