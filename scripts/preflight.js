@@ -101,7 +101,8 @@ async function checkMySQL() {
 
 async function main() {
   const [major, minor] = process.versions.node.split('.').map(Number);
-  const useMySQL = driver() === 'mysql';
+  const releaseOnly = process.argv[2] === '--release';
+  const useMySQL = releaseOnly || driver() === 'mysql';
   if (!(useMySQL && major === 20 && minor >= 19) && !(major === 22 && minor >= 13) && major !== 24) {
     throw new Error('Select Node.js 24 or 22.13+ (22.x). Node 20.19+ (20.x) supports MySQL/MariaDB only.');
   }
@@ -110,6 +111,25 @@ async function main() {
   checkPackage();
   const { staging } = require('../staging');
   staging(require('../server').handler);
+  if (releaseOnly) {
+    // Cron doesn't inherit the Passenger database environment.
+    require('../mysql');
+    const { createServer } = require('node:http');
+    const { once } = require('node:events');
+    const server = createServer(require('../server').createHandler({}));
+    server.listen(0, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      const response = await fetch('http://127.0.0.1:' + server.address().port + '/');
+      if (response.status !== 200 || await response.text() !== fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')) {
+        throw new Error('Planner homepage is not being served.');
+      }
+      console.log('OK  Runtime, frontend assets and homepage. Database checked during activation.');
+    } finally {
+      server.close();
+    }
+    return;
+  }
   if (!process.env.CALMAPIT_STAGE_PASSWORD) console.warn('Staging password is off. Restrict access during testing.');
   console.log('OK  Runtime files and frontend entry assets');
   if (useMySQL) {

@@ -182,10 +182,16 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
 // Passenger needs listen() synchronously. Share one startup attempt among
 // concurrent requests and allow a fresh attempt after a transient failure.
 let pending;
+function startup() {
+  return pending ??= openStore().then(store => ({ store, serve: createHandler(store) }));
+}
+async function ready() {
+  const { store } = await startup();
+  await store.health();
+}
 function handler(req, res) {
-  pending ??= openStore().then(store => createHandler(store));
-  const attempt = pending;
-  return attempt.then(serve => serve(req, res), error => {
+  const attempt = startup();
+  return attempt.then(({ serve }) => serve(req, res), error => {
     if (pending === attempt) {
       console.error('Planner startup failed.', diagnostic(error));
       pending = undefined;
@@ -195,4 +201,4 @@ function handler(req, res) {
   });
 }
 
-module.exports = { handler, createHandler };
+module.exports = { handler, createHandler, ready };

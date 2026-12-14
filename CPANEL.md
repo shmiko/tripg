@@ -2,7 +2,11 @@
 
 Use **calmapit-0.4.0-cpanel.zip** for a fresh staging installation. This archive includes the compiled frontend, Node server and a dependency lockfile. Run **NPM Install** once for the MySQL driver. No frontend build is needed on the host. Keep the project ZIP for development.
 
-### Updating a GitHub installation
+### Automatic updates for tripg.calmapit.com
+
+For an existing working MySQL/MariaDB installation, follow [the one-time cPanel setup](DEPLOY.md). Leave the original app in place for recovery. Use only one update method at a time.
+
+### Manual updates for a GitHub installation
 
 The repository includes the built `dist/` folder. If the Node app is already configured and `/health` returns `{"status":"ok"}`, pull and deploy the updated branch into the active application root. Keep existing database and environment settings. If Git reports that untracked files would be overwritten, back up the manually uploaded `dist/` folder outside the checkout first. Ensure `dist/index.html` is present next to the `assets/` and `images/` directories inside `dist/`. Restart the Node app so it indexes the new files, then reload the subdomain root.
 

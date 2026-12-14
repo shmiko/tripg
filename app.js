@@ -8,4 +8,6 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be a TCP port from 1 to 65535.');
 }
 
-createServer(staging(handler)).listen(port);
+const server = createServer(staging(handler));
+server.listen(port);
+module.exports = server;

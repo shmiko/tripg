@@ -11,13 +11,13 @@ out.mkdir(parents=True, exist_ok=True)
 package = json.loads((root / 'package.json').read_text())
 base = 'calmapit-' + package['version']
 server_files = ['app.js', 'auth.js', 'db.js', 'server.js', 'staging.js', 'mysql.js', 'storage.js',
-                'scripts/import-sqlite.js',
+                'scripts/import-sqlite.js', 'passenger.js', 'deploy.sh', 'DEPLOY.md',
                 'scripts/preflight.js', 'scripts/backup.js', 'CPANEL.md',
                 'MAP-DATA.md', 'THIRD-PARTY.txt']
 source_files = ['index.html', 'package.json', 'package-lock.json', 'README.md',
                 'tsconfig.json', 'vite.config.mjs', '.gitignore', 'scripts/package.py',
                 'tools/walking/build.py', 'qa/accounts.py', 'qa/explore.py', 'qa/planner.py',
-                'qa/mysql.test.js', 'qa/import-sqlite.test.js']
+                'qa/deploy.sh', 'qa/mysql.test.js', 'qa/import-sqlite.test.js']
 def matches(*patterns):
     return sorted({p.relative_to(root).as_posix() for pattern in patterns for p in root.glob(pattern)
                    if p.is_file() and not p.is_symlink() and not p.name.startswith('.')})
