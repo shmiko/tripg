@@ -10,12 +10,14 @@ out = Path(sys.argv[1]) if len(sys.argv) > 1 else root / 'release'
 out.mkdir(parents=True, exist_ok=True)
 package = json.loads((root / 'package.json').read_text())
 base = 'calmapit-' + package['version']
-server_files = ['app.js', 'auth.js', 'db.js', 'server.js', 'staging.js',
+server_files = ['app.js', 'auth.js', 'db.js', 'server.js', 'staging.js', 'mysql.js', 'storage.js',
+                'scripts/import-sqlite.js',
                 'scripts/preflight.js', 'scripts/backup.js', 'CPANEL.md',
                 'MAP-DATA.md', 'THIRD-PARTY.txt']
 source_files = ['index.html', 'package.json', 'package-lock.json', 'README.md',
                 'tsconfig.json', 'vite.config.mjs', '.gitignore', 'scripts/package.py',
-                'tools/walking/build.py', 'qa/accounts.py', 'qa/explore.py', 'qa/planner.py']
+                'tools/walking/build.py', 'qa/accounts.py', 'qa/explore.py', 'qa/planner.py',
+                'qa/mysql.test.js', 'qa/import-sqlite.test.js']
 def matches(*patterns):
     return sorted({p.relative_to(root).as_posix() for pattern in patterns for p in root.glob(pattern)
                    if p.is_file() and not p.is_symlink() and not p.name.startswith('.')})
@@ -28,6 +30,22 @@ if not any(p.startswith('dist/assets/walking-graph-') for p in dist):
     sys.exit('Run npm run build before packaging.')
 runtime = {k: package[k] for k in ('name', 'version', 'private', 'description', 'main', 'type', 'engines')}
 runtime['scripts'] = {k: package['scripts'][k] for k in ('start', 'preflight', 'backup')}
+runtime['calmapitDefaultDriver'] = 'mysql'
+runtime['dependencies'] = {'mysql2': package['dependencies']['mysql2']}
+# Include the exact mysql2 dependency tree and integrity values, without
+# shipping the Vite development toolchain or platform-specific node_modules.
+lock = json.loads((root / 'package-lock.json').read_text())
+packages = lock['packages']
+runtime_packages = {'': {k: runtime[k] for k in ('name', 'version', 'engines', 'dependencies')}}
+def include_deps(parent):
+    for name in sorted(set(runtime_packages[parent].get('dependencies', {})) | set(runtime_packages[parent].get('peerDependencies', {}))):
+        nested = parent + '/node_modules/' + name
+        key = nested if nested in packages else 'node_modules/' + name
+        if key not in runtime_packages:
+            runtime_packages[key] = packages[key]
+            include_deps(key)
+include_deps('')
+lock['packages'] = runtime_packages
 for cpanel in (True, False):
     target = out / (base + ('-cpanel' if cpanel else '') + '.zip')
     with ZipFile(target, 'w', ZIP_DEFLATED, compresslevel=9) as archive:
@@ -37,6 +55,7 @@ for cpanel in (True, False):
             archive.write(root / name, name)
         if cpanel:
             archive.writestr('package.json', json.dumps(runtime, indent=2) + '\n')
+            archive.writestr('package-lock.json', json.dumps(lock, indent=2) + '\n')
             manifest = {p: hashlib.sha256((root / p).read_bytes()).hexdigest() for p in dist}
             archive.writestr('build-files.json', json.dumps(manifest, indent=2) + '\n')
     print(target, target.stat().st_size, 'bytes')

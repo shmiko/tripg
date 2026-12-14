@@ -1,63 +1,76 @@
-# CALMAPIT 0.3 · Private cPanel staging
+# CALMAPIT 0.4 · MySQL and MariaDB on cPanel
 
-Use the ZIP ending in **-cpanel.zip**. It contains the built app and needs no package installation, build step, GitHub account, Python or Google API key. Keep the separate project ZIP for development. No user accounts or trips are bundled.
+Use **calmapit-0.4.0-cpanel.zip** for a fresh staging installation. This archive includes the compiled frontend, Node server and a dependency lockfile. Run **NPM Install** once for the MySQL driver. No frontend build is needed on the host. Keep the project ZIP for development.
 
-## 1. Check your hosting plan
+## 1. Prepare a private app folder
 
-Ask your host whether **Setup Node.js App** or **Application Manager** supports a Passenger Node app on a dedicated HTTPS subdomain, Node.js 24 with built-in `node:sqlite`, and writable, persistent **local** storage with SQLite WAL file locking. Node 22.13 or later in the 22.x series is an alternative. This version targets one host. Avoid network drives and multiple servers.
+1. Choose a dedicated HTTPS subdomain and enable **Force HTTPS Redirect**. Keep its public document root empty except for cPanel-managed files. Disable directory indexing and restrict access for testing.
+2. Use a fresh application folder outside all public document roots, for example `apps/tripg-v04` inside the cPanel home directory. Keep the previous installation and backups separate. Never put the source, ZIP or database backups in public_html. Confirm the folder's exact spelling in File Manager.
+3. Extract the cPanel archive there. Check that `app.js`, `mysql.js`, `package.json`, `package-lock.json`, `scripts/preflight.js` and `dist/index.html` are present at the expected paths. Do not upload node_modules. cPanel may create its own symlink.
 
-Use a private staging site with sample data. Restrict access before starting the app. This version has no forgotten-password recovery or email verification. Do not send hosting passwords, API keys or environment values to anyone assisting with setup.
+## 2. Create a database and user
 
-## 2. Prepare the files
+In **Database Wizard**, **MySQL Database Wizard** or **Manage My Databases**, create an empty database and a dedicated user. Generate a random password and save it in your password manager. Add the user to this one database. Give it SELECT, INSERT, UPDATE, DELETE, CREATE and REFERENCES on this database. The app creates six tables with the prefix `calmapit_`. The database needs InnoDB and utf8mb4. MySQL 8.4 and MariaDB 11.8 were tested locally.
 
-1. Create an HTTPS subdomain such as `trips.example.com` with its own document root. Enable SSL and redirect HTTP to HTTPS at the host. Use the root of the subdomain. A URL under a path such as `/planner` is unsupported.
-2. In File Manager make two private directories outside all web document roots. For example, use `apps/calmapit-v03` for the app and `private/calmapit` for data under your account home. Give the Node process read access to the first and read/write access to the second. Use owner-only permissions for private data.
-3. Upload and extract the cPanel ZIP in the app directory. Confirm that `app.js`, `package.json`, `scripts` and `dist` are directly inside it. Keep the ZIP, JS source files and database outside public_html. If cPanel creates a placeholder app first, use a fresh directory and keep its Passenger configuration.
+Copy the **full** database and username values shown in cPanel, including any account prefix. Database credentials are separate from your cPanel login, staging password and planner accounts. Enter credentials in the Node app's environment settings only. Keep them out of code, screenshots, GitHub and chat.
 
-## 3. Configure Node
+## 3. Set up the Node application
 
-Open **Setup Node.js App → Create Application** or your host’s equivalent. Field names vary. Replace ACCOUNT with your cPanel username and adjust paths to match your home directory.
+In **Setup Node.js App → Create Application**, choose the following settings.
 
-| Setting | Value |
+| Field | Value |
 | --- | --- |
-| Node.js version | 24.x |
-| Application mode | Production |
-| Application root | apps/calmapit-v03 |
-| Application URL | trips.example.com at / |
-| Startup file | app.js |
-| NODE_ENV | production |
-| CALMAPIT_DB | /home/ACCOUNT/private/calmapit/trips.sqlite |
-| CALMAPIT_STAGE_PASSWORD | Generate a unique random password of at least 16 characters in your password manager |
+| Node.js version | 24.x recommended, or 22.13+ in 22.x. Node 20.20.2 works with MySQL for private testing only. |
+| Application mode | Production (sets NODE_ENV to production) |
+| Application root | The folder relative to your cPanel home, e.g. apps/tripg-v04 |
+| Application URL | Your HTTPS subdomain with the path blank |
+| Application startup file | app.js |
 
-Enter the final three rows as environment variables if the panel does not set them automatically. Passenger manages the port. The built-in staging prompt uses the username **calmapit** and the password you set above. It guards the entire app, including health checks. An empty or missing stage password disables this prompt. Use a host-level restriction if your host strips the Authorization header or does not support environment variables. Always use HTTPS. The prompt is separate from personal planner accounts.
+Node 20 is end-of-life. Ask the host for a supported version before public launch. Node 19 is unsupported. Passenger manages the port. If cPanel requires an empty folder, create an app in a fresh private directory first, replace the generated sample app with this archive and keep the host's configuration files.
 
-## 4. Check and start
+Add the following environment variables. On hosts that only show the variables after creation, keep access restricted until they are set.
 
-In cPanel Terminal, activate the app’s Node environment using the command shown in the panel, then change to the application root. Check that the terminal uses the same settings as the app. Some hosts only inject environment variables into Passenger. If necessary, set the same absolute CALMAPIT_DB in the terminal. Keep secrets out of shell history.
+| Name | Value |
+| --- | --- |
+| CALMAPIT_DB_DRIVER | mysql (also works for MariaDB) |
+| CALMAPIT_DB_HOST | 127.0.0.1 for a local server, or the hostname supplied by your host |
+| CALMAPIT_DB_PORT | 3306 unless your host specifies another port |
+| CALMAPIT_DB_NAME | Full database name from cPanel |
+| CALMAPIT_DB_USER | Full database username from cPanel |
+| CALMAPIT_DB_PASSWORD | Database user's password |
+| CALMAPIT_STAGE_PASSWORD | A different random password of at least 16 characters for private testing |
 
-```sh
-node --version
-npm run preflight
-```
+Remove any obsolete CALMAPIT_DB file path from this installation. If required by the host, set CALMAPIT_DB_SOCKET to the absolute local Unix socket path. For a remote database use CALMAPIT_DB_TLS=1 and a hostname matching a trusted server certificate. The application does not load .env files.
 
-The check validates Node, the uploaded frontend files and a disposable database next to your chosen database. It leaves your saved trips untouched. With no terminal, use the panel’s **Run JS Script** option for **preflight** if available, or ask the host to run it. Save and restart the application.
+## 4. Install, check and restart
 
-1. In a fresh private browser window open `https://trips.example.com/health`. Confirm that an access prompt appears before any data. After signing in expect `{"status":"ok"}`. If the site opens publicly, restrict it immediately and verify the environment settings.
-2. Open the subdomain root. In **Explore**, save a place, add it to the itinerary and reload. Restart the app in cPanel and confirm the change persists.
-3. Create a temporary planner account, sign out and sign in from another browser. Check that the trip follows the account. Use a unique test password.
-4. To bring across a preview trip, use **Trip details → Save a copy** in the preview, then **Home → Import trip** on your subdomain. Each import creates a new trip. Protect exported files as private data.
-
-## Backups and updates
-
-With CALMAPIT_DB set to the existing absolute path, run `npm run backup` in the application root. It makes a timestamped, integrity-checked snapshot next to the live database, including committed WAL writes and the signing key. Protect snapshots like passwords, store a copy off the server and monitor disk usage. Verify recovery with a separate private instance. Copying a running SQLite file by itself can lose recent changes.
-
-Before upgrading, take a snapshot and keep the old app directory. Extract each release into a new directory, keep the same private database path and hostname, run preflight, switch the application root and restart. Refresh existing tabs. For rollback, stop the app, preserve the current data, copy the backup to a fresh private directory, repoint CALMAPIT_DB to that copy and switch to the matching app version. Restart and retest. Restoring an earlier snapshot omits later changes.
+1. Click **Create** or **Save**, then **Run NPM Install**. This installs mysql2 and its dependencies. A fresh installation can return 503 until this step completes.
+2. Use **Run JS Script → preflight** if available. Otherwise activate the Node environment using the command cPanel displays, change to the app directory and run `npm run preflight` in Terminal. The terminal must use the same database variables as the app. Some hosts only provide them in Passenger, so prefer the panel's script runner on those hosts. Do not paste credentials into shell history.
+3. The check verifies static files, creates any missing CALMAPIT tables and the signing key, then tests a temporary trip write and rollback. It leaves existing trips untouched. Click **Restart**. Do not start an additional process with npm start under Passenger.
+4. Open `https://YOUR-SUBDOMAIN/health` in a fresh private window. Expect a browser prompt. Sign in with username **calmapit** and the staging password. A working database returns `{"status":"ok"}`. If the endpoint opens without a password, check the staging variable and host protection before adding any data. Leaving that variable empty disables the prompt.
+5. Open the subdomain root. Save a place, add it as a stop and reload. Restart the Node app and confirm your edit persists in the same browser. Test a disposable planner account in another browser. Use test data until recovery and access controls are ready.
 
 ## Troubleshooting
 
-- **503 or startup failure** — Check the Passenger error log, Node version, startup file, environment variables and preflight output. Ask the host to enable built-in SQLite if unavailable.
-- **Sign-in prompt repeats** — Ask whether Passenger forwards Authorization to the app. Use one access restriction that the host supports and verify it in a fresh browser.
-- **Changes disappear** — Check HTTPS, cookies, the persistent database path, permissions and available disk. Guest access depends on the browser cookie.
-- **Blank screen or missing maps** — Re-extract the full ZIP in a fresh directory, run preflight, restart and reload. Preserve all file names. See MAP-DATA.md for local map coverage.
+- **503** — Review the application error log. Check NPM Install, exact database prefix, host, password and database user privileges. A missing database or failed connection returns a generic storage error. Check which variables are visible to Passenger.
+- **Health works but home is missing** — Verify dist/index.html, re-extract the complete cPanel package in a fresh folder and restart. A GitHub source checkout needs a separate frontend build.
+- **Directory listing** — Check the subdomain mapping, root and Passenger configuration. The URL path should be blank. Keep all private app files outside the public document root.
+- **Repeated staging prompt** — Confirm the web server forwards the Authorization header to Passenger. Use an equivalent host protection if necessary.
+- **Login or saving fails** — Check HTTPS, cookies, database permissions and resource limits. A shared proxy address may trigger the login rate limit. The app uses up to three MySQL connections per process. Allow more than 2 MiB per database packet.
+- **Missing node:sqlite on Node 20** — Confirm that this is the v0.4 package, with CALMAPIT_DB_DRIVER=mysql. The SQLite importer is a separate offline tool for Node 24.
 
-Walking estimates are for planning. Google Maps and Google Calendar links open on request and require review. There is no background Google sync. Review access controls, account recovery, retention, quotas and map usage terms before considering public launch.
+## Backups, upgrades and migration
+
+For MySQL/MariaDB, take a full database backup through cPanel or phpMyAdmin Export, including all six tables. Protect the backup like a password. Test restoring to a new empty database before upgrades. Keep the previous application directory. Roll back by stopping the app and pointing the matching release at a separate restored database. Restoring a snapshot omits later changes. The npm backup script is only for SQLite.
+
+A new database starts with the demo trip. To transfer just one plan from another installation, use **Trip details → Save a copy** there and **Home → Import trip** here. Planner accounts and cookies stay on the original installation.
+
+For an existing v0.3 SQLite installation with accounts, use the optional offline importer. **Skip this for a new installation.** Stop every old and new worker, take a fresh consistent SQLite backup from the old installation, and use an empty dedicated destination. On a trusted machine with Node 24, the installed driver and the destination environment variables above, run the following command with the backup's absolute path.
+
+```sh
+node scripts/import-sqlite.js --app-stopped /absolute/path/to/trips.sqlite
+```
+
+The importer validates the source, creates missing tables, refuses a destination with existing app data and copies all records in one transaction. It preserves the signing key and existing sessions. Use only a trusted, current snapshot. Guest cookies require the same HTTPS hostname. Existing browser cookies do not move across domains. Keep the original database until verification is complete. Do not run two installations against different copies while migrating.
+
+See MAP-DATA.md for map coverage and limitations. This staging version has no forgotten-password recovery or email verification.

@@ -37,20 +37,20 @@ function browser(req, res) {
 }
 
 function readTrips(store, client) {
-  return store.transaction(() => {
-    let identity = store.identity(client.guest, client.digest);
+  return store.transaction(async tx => {
+    let identity = await tx.identity(client.guest, client.digest);
     if (!identity) {
       const guest = store.newSession();
-      identity = store.identity(guest, null);
+      identity = await tx.identity(guest, null);
       client.setGuest(guest);
     }
     const { owner, user, scope } = identity;
-    return { ...store.read(owner), user, scope };
+    return { ...await tx.read(owner), user, scope };
   }, false);
 }
 
-function requireScope(store, client, scope) {
-  const identity = store.identity(client.guest, client.digest);
+async function requireScope(tx, client, scope) {
+  const identity = await tx.identity(client.guest, client.digest);
   if (!identity && !scope) throw new ApiError(401, 'Reload the planner to start a session.');
   if (!identity || scope !== identity.scope) {
     throw new ApiError(409, 'Your session changed. Reload before continuing.');
@@ -59,9 +59,9 @@ function requireScope(store, client, scope) {
 }
 
 function saveTrips(store, client, data) {
-  return store.transaction(() => {
-    const { owner } = requireScope(store, client, data.scope);
-    if (!store.save(owner, data.revision, data.trips)) {
+  return store.transaction(async tx => {
+    const { owner } = await requireScope(tx, client, data.scope);
+    if (!await tx.save(owner, data.revision, data.trips)) {
       throw new ApiError(409, 'Trips changed elsewhere. Reload before editing.');
     }
     return { revision: data.revision + 1 };
@@ -95,14 +95,14 @@ async function verifyAndHash(action, account, data) {
 }
 
 async function authenticate(store, client, action, data, ip) {
-  const current = requireScope(store, client, data.scope);
+  const current = await store.transaction(tx => requireScope(tx, client, data.scope), false);
   if (Boolean(current.user) !== (action === 'logout' || action === 'password')) {
     throw new ApiError(409, current.user ? 'Sign out before switching accounts.' : 'Sign in first.');
   }
   if (action === 'logout') {
-    store.transaction(() => {
-      requireScope(store, client, data.scope);
-      store.revoke(client.digest);
+    await store.transaction(async tx => {
+      await requireScope(tx, client, data.scope);
+      await tx.revoke(client.digest);
     });
     client.setAccount('');
     return { ok: true };
@@ -116,37 +116,37 @@ async function authenticate(store, client, action, data, ip) {
     checkPassword(data.currentPassword);
     if (data.password === data.currentPassword) throw new ApiError(400, 'Choose a different password.');
   }
-  if (!store.allowAttempt(ip, username, action === 'register')) {
+  if (!await store.allowAttempt(ip, username, action === 'register')) {
     throw new ApiError(429, 'Too many attempts. Try again in 10 minutes.');
   }
 
-  const account = store.account(username);
+  const account = await store.transaction(tx => tx.account(username), false);
   const { salt, hash } = await verifyAndHash(action, account, data);
   const newToken = randomBytes(32).toString('base64url');
   const newGuest = store.newSession();
-  store.transaction(() => {
+  await store.transaction(async tx => {
     // The cookie may have been claimed or revoked during async scrypt.
-    requireScope(store, client, data.scope);
+    await requireScope(tx, client, data.scope);
     let owner;
     if (action === 'register') {
       owner = 'account:' + randomBytes(32).toString('base64url');
-      if (!store.register(owner, username, salt, hash)) {
+      if (!await tx.register(owner, username, salt, hash)) {
         throw new ApiError(409, 'That username is already in use.');
       }
-      store.moveGuest(current.owner, owner);
+      await tx.moveGuest(current.owner, owner);
     } else {
-      if (store.account(username)?.version !== account.version) {
+      if ((await tx.account(username))?.version !== account.version) {
         throw new ApiError(409, 'Your password changed. Sign in again.');
       }
       owner = account.owner;
       if (action === 'password') {
-        store.changePassword(owner, salt, hash);
+        await tx.changePassword(owner, salt, hash);
       } else {
         // Signing in rotates the guest cookie but keeps its plans separate.
-        store.moveGuest(current.owner, store.owner(newGuest));
+        await tx.moveGuest(current.owner, await tx.owner(newGuest));
       }
     }
-    store.issueSession(owner, fingerprint(newToken), SESSION_TTL);
+    await tx.issueSession(owner, fingerprint(newToken), SESSION_TTL);
   });
   client.setAccount(newToken);
   if (action !== 'password') client.setGuest(newGuest);

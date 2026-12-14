@@ -1,5 +1,4 @@
 // Create a consistent snapshot alongside the database, including committed WAL writes.
-const { DatabaseSync } = require('node:sqlite');
 const { realpathSync, mkdtempSync, rmSync } = require('node:fs');
 const { dirname, join, resolve, sep } = require('node:path');
 
@@ -11,6 +10,7 @@ function snapshot(filename) {
     const web = resolve(__dirname, '..', name);
     if (parent === web || parent.startsWith(web + sep)) throw new Error('Use a private database directory.');
   }
+  const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(source, {readOnly:true});
   let directory;
   try {
@@ -39,6 +39,9 @@ function snapshot(filename) {
 
 if (require.main === module) {
   try {
+    if (require('../storage').driver() === 'mysql') {
+      throw new Error('For MySQL/MariaDB, use cPanel Backup or phpMyAdmin Export for your dedicated database.');
+    }
     console.log('Verified SQLite snapshot saved in ' + snapshot(process.env.CALMAPIT_DB));
   } catch (error) {
     console.error('Backup failed. ' + error.message);

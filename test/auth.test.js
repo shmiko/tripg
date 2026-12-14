@@ -185,7 +185,7 @@ test('authentication validates method, content type, origin, size and form input
 });
 
 test('login throttling applies across browsers and username case variants', async () => {
-  for (let i = 0; i < 8; i++) assert.ok(store.allowAttempt('local', 'Throttle', false));
+  for (let i = 0; i < 8; i++) assert.ok(await store.allowAttempt('local', 'Throttle', false));
   const a = new Browser();
   await a.read();
   await a.auth('login', credentials('THROTTLE'), 429);

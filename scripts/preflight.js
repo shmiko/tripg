@@ -11,7 +11,7 @@ function checkFile(name) {
 }
 
 function checkPackage() {
-  for (const name of ['package.json', 'app.js', 'server.js', 'auth.js', 'db.js', 'staging.js', 'dist/index.html']) {
+  for (const name of ['package.json', 'app.js', 'server.js', 'auth.js', 'db.js', 'storage.js', 'mysql.js', 'staging.js', 'dist/index.html']) {
     checkFile(name);
   }
   const manifest = path.join(root, 'build-files.json');
@@ -37,7 +37,7 @@ function checkPackage() {
   }
 }
 
-function checkDatabase() {
+async function checkSQLite() {
   const filename = process.env.CALMAPIT_DB || path.join(root, 'data', 'trips.sqlite');
   if (filename === ':memory:' || filename.endsWith(path.sep)) {
     throw new Error('Set CALMAPIT_DB to a persistent SQLite file path.');
@@ -55,15 +55,11 @@ function checkDatabase() {
     // Never pass the live database path to application code, even on import.
     process.env.CALMAPIT_DB = path.join(temp, 'probe.sqlite');
     const { TripStore } = require('../db');
-    const { staging } = require('../staging');
-    const { handler } = require('../server');
-    // Validate the optional staging password without opening a listener.
-    staging(handler);
     const store = new TripStore(process.env.CALMAPIT_DB);
     try {
       const journal = store.db.prepare('PRAGMA journal_mode').get().journal_mode;
       if (journal !== 'wal') throw new Error('SQLite WAL mode is unavailable.');
-      store.transaction(() => store.save('probe', 0, []));
+      await store.transaction(() => store.save('probe', 0, []));
       if (store.read('probe').revision !== 1) throw new Error('SQLite write check failed.');
     } finally {
       store.close();
@@ -73,19 +69,60 @@ function checkDatabase() {
   }
 }
 
-try {
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  if (!(major === 22 && minor >= 13) && major !== 24) {
-    throw new Error('Select Node.js 24 or Node.js 22.13+ from the 22.x series.');
+const { driver, openStore, diagnostic } = require('../storage');
+
+async function checkMySQL() {
+  const store = await openStore();
+  const owner = 'probe:' + require('node:crypto').randomBytes(16).toString('hex');
+  const rollback = new Error('Rollback');
+  try {
+    await store.health();
+    try {
+      await store.transaction(async tx => {
+        if (!await tx.save(owner, 0, []) || !await tx.save(owner, 1, [{ name: '🌏' }])) {
+          throw new Error('MySQL write check failed.');
+        }
+        const record = await tx.read(owner);
+        if (record.revision !== 2 || record.trips[0]?.name !== '🌏') throw new Error('MySQL read check failed.');
+        await tx.revoke('probe-' + owner);
+        throw rollback;
+      });
+    } catch (error) {
+      if (error !== rollback) throw error;
+    }
+    if ((await store.transaction(tx => tx.read(owner), false)).revision !== 0) {
+      throw new Error('MySQL rollback failed. Verify that all tables use InnoDB.');
+    }
+    console.log('OK  MySQL/MariaDB tables, reads, writes, Unicode and rollback');
+  } finally {
+    await store.close();
   }
-  require('node:sqlite');
-  console.log('OK  Node.js ' + process.versions.node + ' with built-in SQLite');
+}
+
+async function main() {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  const useMySQL = driver() === 'mysql';
+  if (!(useMySQL && major === 20 && minor >= 19) && !(major === 22 && minor >= 13) && major !== 24) {
+    throw new Error('Select Node.js 24 or 22.13+ (22.x). Node 20.19+ (20.x) supports MySQL/MariaDB only.');
+  }
+  console.log('OK  Node.js ' + process.versions.node);
+  if (major === 20) console.warn('Node 20 is end-of-life. Use a supported runtime before public launch.');
   checkPackage();
+  const { staging } = require('../staging');
+  staging(require('../server').handler);
+  if (!process.env.CALMAPIT_STAGE_PASSWORD) console.warn('Staging password is off. Restrict access during testing.');
   console.log('OK  Runtime files and frontend entry assets');
-  checkDatabase();
-  console.log('OK  Temporary SQLite database supports read, write and WAL');
-  console.log('Preflight passed. Start the app and verify /health over HTTPS.');
-} catch (error) {
+  if (useMySQL) {
+    try { await checkMySQL(); }
+    catch (error) { throw new Error(diagnostic(error)); }
+  } else {
+    await checkSQLite();
+    console.log('OK  Temporary SQLite database supports read, write and WAL');
+  }
+  console.log('Preflight passed. Restart the app and verify /health over HTTPS.');
+}
+
+main().catch(error => {
   console.error('Preflight failed. ' + error.message);
   process.exitCode = 1;
-}
+});

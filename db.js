@@ -1,10 +1,30 @@
-const { DatabaseSync } = require('node:sqlite');
 const { mkdirSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 
-class TripStore {
+class SessionKeys {
+  signature(id) {
+    return createHmac('sha256', this.key).update(id).digest('base64url');
+  }
+
+  newSession() {
+    const id = randomBytes(32).toString('base64url');
+    return id + '.' + this.signature(id);
+  }
+
+  // Preserve the original signed guest cookie format and collection keys.
+  verifyGuest(token) {
+    if (!token || !/^[\w-]{43}\.[\w-]{43}$/.test(token)) return null;
+    const [id, mac] = token.split('.');
+    if (!timingSafeEqual(Buffer.from(this.signature(id)), Buffer.from(mac))) return null;
+    return id;
+  }
+}
+
+class TripStore extends SessionKeys {
   constructor(filename = process.env.CALMAPIT_DB || join(__dirname, 'data', 'trips.sqlite')) {
+    super();
+    const { DatabaseSync } = require('node:sqlite');
     if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(filename);
     this.db.exec(`
@@ -46,34 +66,32 @@ class TripStore {
     `);
   }
 
-  // All callbacks are synchronous. Acquire the write lock before checking a
-  // session or guest claim, and never hold it across password hashing.
+  // Queue asynchronous operations on the single SQLite connection. Neither
+  // backend holds a transaction open during scrypt or HTTP request reads.
+  #tail = Promise.resolve();
   transaction(callback, write = true) {
-    this.db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
-    try {
-      const result = callback();
-      this.db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    const result = this.#tail.then(async () => {
+      this.db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
+      try {
+        const value = await callback(this);
+        this.db.exec('COMMIT');
+        return value;
+      } catch (error) {
+        this.db.exec('ROLLBACK');
+        throw error;
+      }
+    });
+    this.#tail = result.catch(() => {});
+    return result;
   }
 
-  signature(id) {
-    return createHmac('sha256', this.key).update(id).digest('base64url');
+  health() {
+    return this.transaction(() => this.db.prepare('SELECT id FROM settings WHERE id = 1').get().id, false);
   }
 
-  newSession() {
-    const id = randomBytes(32).toString('base64url');
-    return id + '.' + this.signature(id);
-  }
-
-  // Preserve the original signed guest cookie format and collection keys.
   owner(token) {
-    if (!token || !/^[\w-]{43}\.[\w-]{43}$/.test(token)) return null;
-    const [id, mac] = token.split('.');
-    if (!timingSafeEqual(Buffer.from(this.signature(id)), Buffer.from(mac))) return null;
+    const id = this.verifyGuest(token);
+    if (!id) return null;
     if (this.db.prepare('SELECT 1 FROM retired_guests WHERE id = ?').get(id)) return null;
     return id;
   }
@@ -156,4 +174,4 @@ class TripStore {
   }
 }
 
-module.exports = { TripStore };
+module.exports = { TripStore, SessionKeys };

@@ -1,6 +1,6 @@
 const { createReadStream, readdirSync } = require('node:fs');
 const { join } = require('node:path');
-const { TripStore } = require('./db');
+const { openStore, diagnostic } = require('./storage');
 const { ApiError, browser, readTrips, saveTrips, authenticate } = require('./auth');
 
 const BODY_LIMIT = 2 * 1024 * 1024;
@@ -103,7 +103,7 @@ function sameOrigin(req) {
 async function api(req, res, store, action) {
   if (!sameOrigin(req)) return fail(res, 403, 'Cross-origin requests are not allowed');
   const client = browser(req, res);
-  if (req.method === 'GET' || req.method === 'HEAD') return json(res, 200, readTrips(store, client));
+  if (req.method === 'GET' || req.method === 'HEAD') return json(res, 200, await readTrips(store, client));
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     return fail(res, 415, 'Expected application/json');
   }
@@ -132,7 +132,7 @@ async function api(req, res, store, action) {
   if (!Number.isSafeInteger(data.revision) || data.revision < 0 || !validList(data.trips, 100, validTrip)) {
     return fail(res, 400, 'Invalid trip collection');
   }
-  json(res, 200, saveTrips(store, client, data));
+  json(res, 200, await saveTrips(store, client, data));
 }
 
 function createHandler(store, dist = join(__dirname, 'dist')) {
@@ -157,7 +157,12 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
       res.setHeader('Allow', allowed.join(', '));
       return fail(res, 405, 'Method not allowed');
     }
-    if (path === '/health') return json(res, 200, { status: 'ok' });
+    if (path === '/health') {
+      return store.health().then(() => json(res, 200, { status: 'ok' })).catch(error => {
+        console.error('Database check failed.', diagnostic(error));
+        fail(res, 503, 'Database unavailable');
+      });
+    }
     if (collection || action) {
       return api(req, res, store, action).catch(error => {
         if (res.headersSent) return res.destroy();
@@ -174,10 +179,20 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
   };
 }
 
-let serve;
+// Passenger needs listen() synchronously. Share one startup attempt among
+// concurrent requests and allow a fresh attempt after a transient failure.
+let pending;
 function handler(req, res) {
-  serve ??= createHandler(new TripStore());
-  serve(req, res);
+  pending ??= openStore().then(store => createHandler(store));
+  const attempt = pending;
+  return attempt.then(serve => serve(req, res), error => {
+    if (pending === attempt) {
+      console.error('Planner startup failed.', diagnostic(error));
+      pending = undefined;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    fail(res, 503, 'Planner storage unavailable. Check the application log.');
+  });
 }
 
 module.exports = { handler, createHandler };
