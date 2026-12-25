@@ -25,15 +25,6 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS calmapit_auth_limits (
     bucket CHAR(43) PRIMARY KEY, attempts BIGINT UNSIGNED NOT NULL, expires BIGINT NOT NULL,
     INDEX (expires)
-  )`,
-  `CREATE TABLE IF NOT EXISTS calmapit_emails (
-    owner VARCHAR(64) PRIMARY KEY, email VARCHAR(254) NOT NULL,
-    INDEX (email), FOREIGN KEY (owner) REFERENCES calmapit_accounts(owner) ON DELETE CASCADE
-  )`,
-  `CREATE TABLE IF NOT EXISTS calmapit_mail_links (
-    digest CHAR(64) PRIMARY KEY, kind VARCHAR(8) NOT NULL, owner VARCHAR(64) NOT NULL,
-    version BIGINT UNSIGNED NOT NULL, email VARCHAR(254) NOT NULL, expires BIGINT NOT NULL,
-    INDEX (expires), FOREIGN KEY (owner) REFERENCES calmapit_accounts(owner) ON DELETE CASCADE
   )`
 ];
 
@@ -44,7 +35,7 @@ async function initialize(pool) {
   const [[engines]] = await pool.query(`SELECT COUNT(*) AS transactional
     FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND ENGINE='InnoDB'
     AND TABLE_NAME IN ('calmapit_settings','calmapit_collections','calmapit_accounts',
-      'calmapit_sessions','calmapit_retired_guests','calmapit_auth_limits','calmapit_emails','calmapit_mail_links')`);
+      'calmapit_sessions','calmapit_retired_guests','calmapit_auth_limits')`);
   if (Number(engines.transactional) !== schema.length) throw new Error('MySQL requires InnoDB for all CALMAPIT tables.');
   await pool.execute('INSERT INTO calmapit_settings (id, cookie_key) VALUES (1, ?) ON DUPLICATE KEY UPDATE id=1',
     [randomBytes(32)]);
@@ -76,78 +67,10 @@ class Transaction {
     if (!id || await this.first('SELECT id FROM calmapit_retired_guests WHERE id=?', [id])) return null;
     return id;
   }
-  async identity(guest, digest) {
-    if (digest) {
-      const row = await this.first(`SELECT owner, username FROM calmapit_sessions
-        JOIN calmapit_accounts USING(owner) WHERE digest=? AND expires > UNIX_TIMESTAMP()`, [digest]);
-      if (row) {
-        return { owner: row.owner, user: { username: row.username }, scope: this.keys.signature('session:' + digest) };
-      }
-    }
-    const owner = await this.owner(guest);
-    return owner ? { owner, user: null, scope: this.keys.signature('guest:' + owner) } : null;
-  }
-  async moveGuest(guest, destination) {
-    await this.connection.execute('INSERT INTO calmapit_retired_guests (id) VALUES (?)', [guest]);
-    await this.connection.execute('UPDATE calmapit_collections SET owner=? WHERE owner=?', [destination, guest]);
-  }
-  account(username) {
-    return this.first('SELECT * FROM calmapit_accounts WHERE username=?', [username]);
-  }
-  register(owner, username, salt, hash) {
-    return this.insert('INSERT INTO calmapit_accounts (owner,username,salt,password_hash) VALUES (?,?,?,?)',
-      [owner, username, salt, hash]);
-  }
-  async changePassword(owner, salt, hash) {
-    await this.connection.execute(`UPDATE calmapit_accounts SET salt=?,password_hash=?,version=version+1
-      WHERE owner=?`, [salt, hash, owner]);
-    await this.connection.execute('DELETE FROM calmapit_sessions WHERE owner=?', [owner]);
-  }
-  async issueSession(owner, digest, lifetime) {
-    await this.connection.query('DELETE FROM calmapit_sessions WHERE expires<=UNIX_TIMESTAMP()');
-    await this.connection.execute(`INSERT INTO calmapit_sessions (digest,owner,expires)
-      VALUES (?,?,UNIX_TIMESTAMP()+?)`, [digest, owner, lifetime]);
-  }
-  async revoke(digest) {
-    await this.connection.execute('DELETE FROM calmapit_sessions WHERE digest=?', [digest]);
-  }
-  // Confirmed addresses only. Pending ones live in the link that was sent.
-  async recovery(owner) {
-    const saved = await this.first('SELECT email FROM calmapit_emails WHERE owner=?', [owner]);
-    const sent = await this.first(`SELECT l.email FROM calmapit_mail_links l
-      JOIN calmapit_accounts a ON a.owner=l.owner AND a.version=l.version
-      WHERE l.owner=? AND l.kind='email' AND l.expires > UNIX_TIMESTAMP()`, [owner]);
-    return { email: saved?.email ?? null, pending: sent?.email ?? null };
-  }
-  async accountsByEmail(email) {
-    const [rows] = await this.connection.execute(`SELECT owner,username,version FROM calmapit_emails
-      JOIN calmapit_accounts USING(owner) WHERE email=? ORDER BY username LIMIT 10`, [email]);
-    return rows;
-  }
-  // Changing the address also ends links sent to the old one.
-  async setEmail(owner, email) {
-    await this.connection.execute('DELETE FROM calmapit_mail_links WHERE owner=?', [owner]);
-    await this.connection.execute('DELETE FROM calmapit_emails WHERE owner=?', [owner]);
-    if (email) await this.connection.execute('INSERT INTO calmapit_emails (owner,email) VALUES (?,?)', [owner, email]);
-  }
-  async addLink(digest, kind, { owner, version }, email, lifetime) {
-    await this.connection.query('DELETE FROM calmapit_mail_links WHERE expires<=UNIX_TIMESTAMP()');
-    // Only the latest address can be confirmed. Repeated reset emails all work.
-    if (kind === 'email') {
-      await this.connection.execute("DELETE FROM calmapit_mail_links WHERE owner=? AND kind='email'", [owner]);
-    }
-    await this.connection.execute(`INSERT INTO calmapit_mail_links (digest,kind,owner,version,email,expires)
-      VALUES (?,?,?,?,?,UNIX_TIMESTAMP()+?)`, [digest, kind, owner, version, email, lifetime]);
-  }
-  link(digest, kind) {
-    return this.first(`SELECT l.owner,l.email FROM calmapit_mail_links l
-      JOIN calmapit_accounts a ON a.owner=l.owner AND a.version=l.version
-      WHERE l.digest=? AND l.kind=? AND l.expires > UNIX_TIMESTAMP()`, [digest, kind]);
-  }
-  async count(bucket) {
-    await this.connection.execute(`INSERT INTO calmapit_auth_limits (bucket,attempts,expires)
-      VALUES (?,1,UNIX_TIMESTAMP()+600) ON DUPLICATE KEY UPDATE attempts=attempts+1`, [bucket]);
-    return (await this.first('SELECT attempts FROM calmapit_auth_limits WHERE bucket=?', [bucket])).attempts;
+  // Accounts are gone, but their trips are still collected from open sessions.
+  async session(digest) {
+    return (await this.first('SELECT owner FROM calmapit_sessions WHERE digest=? AND expires > UNIX_TIMESTAMP()',
+      [digest]))?.owner;
   }
   async read(owner) {
     const row = await this.first('SELECT revision,trips FROM calmapit_collections WHERE owner=?', [owner]);
@@ -192,14 +115,6 @@ class MysqlStore extends SessionKeys {
     } finally {
       db.release();
     }
-  }
-  allowAttempt(ip, username, registering, limit = 8) {
-    return this.transaction(async tx => {
-      await tx.connection.query('DELETE FROM calmapit_auth_limits WHERE expires<=UNIX_TIMESTAMP()');
-      const address = this.signature('ip:' + ip);
-      const name = this.signature((registering ? 'register:' : 'verify:') + username.toLowerCase());
-      return await tx.count(address) <= 60 && await tx.count(name) <= limit;
-    });
   }
   async health() {
     const [[row]] = await this.pool.query('SELECT id FROM calmapit_settings WHERE id=1');

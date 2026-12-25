@@ -2,7 +2,7 @@
 
 Open Singapore Adventure on Day 4 for the Marina Bay example. The illustration, identity and thumbnails come from the supplied design boards on pages 14–16. Some thumbnails are low resolution. The sample times, places and coordinates are illustrative.
 
-The homepage is the new design, in `index.html` and `src/concept/`. The previous planner is at `/classic.html`, in `classic.html` and `src/main.tsx`. Both use the same trips, accounts and API. The feature notes below describe the classic planner.
+The homepage is the new design, in `index.html` and `src/concept/`. The previous planner is at `/classic.html`, in `classic.html` and `src/main.tsx`. Both use the same trips and API. The feature notes below describe the classic planner.
 
 ## Try the classic planner
 
@@ -28,13 +28,13 @@ The source project keeps SQLite as the default on compatible Node versions. For 
 - **Share itinerary** downloads the entire itinerary or one stop as an ICS file, including notes and coordinates when available. Choose a destination time zone or keep local wall-clock times. Use individual exports for multi-zone trips. **Open Google Calendar** sends a single event title, location and times for review. These actions do not enable background sync.
 - The dedicated cPanel ZIP includes preflight checks, a private staging password option and an optional SQLite importer. See [CPANEL.md](CPANEL.md).
 
-## Managing trips and accounts
+## Managing trips
 
 - Open **Home** or tap the trip title to see **My trips**. Choose a trip name to bring up its checklist. **Open** returns to its planner. Dates and countdowns use the device's local day.
 - **Duplicate** creates an independent itinerary from a new start date. It shifts all stops together and resets completed tasks. Archive and restore trips from the trip list.
-- **Trip details → Save a copy** exports one trip as JSON, including tasks and saved places. Use **Home → Import trip** to load it into this or another installation. Imported records receive new IDs, leaving earlier versions untouched. Accounts, cookies and passwords never travel with the file.
-- **Account** is in the planner sidebar or mobile menu. Creating a username and password moves that browser's saved guest trips into the new account. Signing in to an existing account keeps the guest collection separate. Sign out to return to guest mode. Sessions on other devices are revoked when you change a password.
-- Accounts belong to this installation only. A self-hosted copy uses a separate database. When upgrading the same installation, retain the private database, its signing key and the original HTTPS origin. Back up first. On launch the server creates new tables without rewriting historical trips. Reload any open tabs after updating.
+- **Trip details → Save a copy** exports one trip as JSON, including tasks and saved places. Use **Home → Import trip** to load it into this or another installation. Imported records receive new IDs, leaving earlier versions untouched. Cookies never travel with the file.
+- There is no sign-in. Trips belong to the browser that made them, through a signed cookie that each visit renews for a year. To use a trip on another device, save a copy and import it there. Clearing cookies loses access to that browser's trips.
+- When upgrading the same installation, retain the private database, its signing key and the original HTTPS origin. Back up first. Browsers still signed in from an earlier version receive a copy of the account's trips on their next visit. The old account tables stay in the database unused. Reload any open tabs after updating.
 
 ## Run
 
@@ -42,7 +42,7 @@ Use Node.js 24 LTS for development, SQLite import and the full automated test su
 
 1. From the extracted project directory run `npm ci`, then `npm start` and visit <http://localhost:3000/>. Use HTTPS outside localhost. Set PORT to select an alternate TCP port.
 2. Git checkouts include the production frontend for cPanel. After changing the frontend, run `npm run build` and commit the updated `dist/` with the source, including removal of obsolete hashed files. Restart the server after deploying a build. For hot reload run `npm run dev` in a second terminal while the backend runs on port 3000.
-3. Run `npm test` for backend, import, duplication and calendar tests using isolated temporary data. With Python Playwright and Chromium available, run `python qa/planner.py http://127.0.0.1:3000`, `python qa/explore.py http://127.0.0.1:3000` and `python qa/accounts.py http://127.0.0.1:3000` against a **disposable local test instance**. The accounts test registers a temporary account in that database. The scripts create sample records in fresh browser sessions. The planner test saves screenshots under qa/qa-results. Adjust the Chromium path in the planner script if necessary.
+3. Run `npm test` for backend, import, duplication and calendar tests using isolated temporary data. With Python Playwright and Chromium available, run `python qa/planner.py http://127.0.0.1:3000` and `python qa/explore.py http://127.0.0.1:3000` against a **disposable local test instance**. The scripts create sample records in fresh browser sessions. The planner test saves screenshots under qa/qa-results. Adjust the Chromium path in the planner script if necessary.
 
 The database integration tests require two different, empty disposable databases with names ending in _test. In the source tree, select mysql and set the connection variables described in CPANEL.md. Set CALMAPIT_DB_NAME to the first test database and run `CALMAPIT_MYSQL_TEST=1 node --test qa/mysql.test.js`. Select the second database and use Node 24 for `CALMAPIT_IMPORT_TEST=1 node --test qa/import-sqlite.test.js`. These tests leave synthetic data in their test database. Use a fresh database each time.
 
@@ -52,13 +52,11 @@ Run `npm test`, `npm run build`, `npm run preflight` and `python3 scripts/packag
 
 ## Architecture and limitations
 
-React, TypeScript and Vite build the UI. The CommonJS Node server stores independent trip collections in MySQL, MariaDB or SQLite. Short writes lock a single settings row in InnoDB to keep guest claims and revisions consistent across Passenger processes. Password hashing runs outside transactions. A single activity record supplies each linked view. GET /api/trips returns the browser's current collection, its revision, a session-specific write scope and the optional username. PUT requires matching revision and scope so stale tabs cannot write to another user's data. The first visit shows the built-in demo until a save. Local storage remembers the most recent trip and day separately for guests and signed-in sessions, plus a random tab refresh signal.
+React, TypeScript and Vite build the UI. The CommonJS Node server stores independent trip collections in MySQL, MariaDB or SQLite. Short writes lock a single settings row in InnoDB to keep guest claims and revisions consistent across Passenger processes. A single activity record supplies each linked view. GET /api/trips returns the browser's current collection, its revision and a browser-specific write scope. PUT requires matching revision and scope so stale tabs cannot write to another user's data. The first visit shows the built-in demo until a save. Local storage remembers the most recent trip and day.
 
-Use test data and a unique test password. A guest has a signed HttpOnly cookie valid for up to a year. Losing it removes access to unclaimed guest trips. Account sessions use a separate revocable cookie lasting up to 30 days, and salted scrypt password hashes stay on the server. Logging into the same installation from a second browser loads the saved account trips. Reload to pick up edits made on other devices. With [mail settings](CPANEL.md), an account can confirm an email and use it to reset a forgotten password. Reset links work once, for one hour, and end when the password or email changes. Only their digests are stored. There is no real-time collaboration, automated retention or self-service account deletion yet.
+Limitations include a 2 MiB collection, 100 trips per collection, 90 days per trip, 100 tasks and 1,000 activities per trip. Check resource limits on the host. Restrict access during testing. The ZIP includes no database, sample accounts, credentials or workspace download endpoint. This preview does not include payments, AI, live tracking, photo uploads or Google API sync.
 
-Limitations include a 2 MiB collection, 100 trips per collection, 90 days per trip, 100 tasks and 1,000 activities per trip. Account requests are throttled at eight attempts per username and 60 per socket address in ten minutes, with separate registration and verification buckets per username. A reverse proxy can cause clients to share an address limit. Check this and resource limits on the host. Restrict access during testing. The ZIP includes no database, sample accounts, credentials or workspace download endpoint. This preview does not include payments, AI, live tracking, photo uploads or Google API sync.
-
-Before public testing, review account recovery, access control, retention and quotas. The blueprint proposes Supabase Auth and PostgreSQL with PostGIS. Evaluate them alongside the host's capabilities and migrate the storage adapter before adding multi-user editing. For Google integrations, use restricted credentials, per-user OAuth consent, time zones, stable event IDs, duplicate handling, sync conflict tests and billing limits.
+Before public testing, review access control, retention and quotas. For Google integrations, use restricted credentials, per-user OAuth consent, time zones, stable event IDs, duplicate handling, sync conflict tests and billing limits.
 
 ## Maps and credits
 

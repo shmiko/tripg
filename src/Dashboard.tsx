@@ -15,7 +15,6 @@ import {
   Pencil,
   Plus,
   Search,
-  UserRound,
   Users,
   X,
 } from 'lucide-react'
@@ -71,12 +70,11 @@ function sortTrips(trips: Trip[]) {
 type Props = {
   trips: Trip[]
   busy: boolean
-  user: { username: string } | null
   visit: (t: Trip) => void
   change: (t: Trip) => Promise<boolean>
   edit: (t: Trip) => void
   copy: (t: Trip) => void
-  show: (m: 'Menu' | 'New trip' | 'Account' | 'Import trip') => void
+  show: (m: 'Menu' | 'New trip' | 'Import trip') => void
 }
 function Checklist({
   trip,
@@ -174,7 +172,6 @@ function Checklist({
 
 export function Dashboard({
   trips,
-  user,
   visit,
   change,
   show,
@@ -222,14 +219,6 @@ export function Dashboard({
           <Menu />
         </button>
         <h1>My trips</h1>
-        <button
-          className="identity"
-          onClick={() => show('Account')}
-          aria-label="Account"
-        >
-          <UserRound />
-          <span>{user?.username || 'Guest'}</span>
-        </button>
         <button className="primary" onClick={() => show('New trip')}>
           <Plus /> New trip
         </button>

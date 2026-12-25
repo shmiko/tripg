@@ -1752,27 +1752,9 @@ aside > .keep {
   padding: 0;
   border-radius: 28px;
 }
-/* Account and trip details share the New trip page */
+/* Trip details share the New trip page */
 .trips .top h1 {
   margin-right: auto;
-}
-.me {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 50px;
-  padding: 0 16px;
-  font-weight: 500;
-  border-radius: 25px;
-}
-.me:hover {
-  background: #fff;
-}
-.me span {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .wall li {
   position: relative;
@@ -1856,61 +1838,6 @@ aside > .keep {
 }
 .new > .back {
   max-width: 100%;
-}
-.account form > label,
-.secret {
-  display: block;
-  position: relative;
-  margin-top: 20px;
-}
-.account h1 {
-  overflow-wrap: anywhere;
-}
-.secret input {
-  padding-right: 52px;
-}
-.secret > button {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 44px;
-}
-.recovery {
-  display: grid;
-  justify-items: start;
-  margin-top: 26px;
-  overflow-wrap: anywhere;
-}
-.recovery strong {
-  font-weight: 500;
-}
-.recovery button,
-.forgot button {
-  min-height: 44px;
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.account .build {
-  margin-top: 40px;
-  font-size: 15px;
-}
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 26px;
-}
-.choices button {
-  height: 50px;
-  padding: 0 24px;
-  font-weight: 500;
-  background: #fff;
-  border: 1px solid var(--field);
-  border-radius: 25px;
 }
 @media (max-width: 1080px) and (min-width: 761px) {
   .wall li,
@@ -2201,20 +2128,8 @@ aside > .keep {
     gap: 4px;
     margin-bottom: 22px;
   }
-  .me {
-    width: 46px;
-    padding: 0;
-    justify-content: center;
-  }
-  .me span {
-    position: absolute;
-    clip-path: inset(50%);
-  }
   .trips .add {
     padding: 0 18px 0 14px;
-  }
-  .account .easel {
-    display: none;
   }
   .wall {
     gap: 22px;
