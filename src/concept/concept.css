@@ -1027,6 +1027,12 @@ li strong {
   header {
     height: 276px;
   }
+  header time {
+    font-size: 72px;
+  }
+  .preview {
+    left: 416px;
+  }
   .skyline {
     height: 104px;
   }

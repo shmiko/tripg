@@ -107,6 +107,7 @@ function Planner({
   const [adding, setAdding] = useState(false)
   const [said, setSaid] = useState('')
   const narrow = useMedia('(max-width: 760px)')
+  const low = useMedia('(min-width: 761px) and (max-height: 780px)')
   const scroller = useRef<HTMLDivElement>(null)
   const days = dates(trip)
 
@@ -475,7 +476,7 @@ function Planner({
           choose={choose}
         />
         <header>
-          <Skyline city={city?.slug} t={shade} narrow={narrow} rise={whole ? 142 : 226} />
+          <Skyline short={low} city={city?.slug} t={shade} narrow={narrow} rise={whole ? 142 : 226} />
           <button className="back" onClick={home}>
             <ChevronLeft /> {trip.title}
           </button>

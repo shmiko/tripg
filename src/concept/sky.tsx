@@ -113,11 +113,14 @@ export function Skyline({
   city,
   t,
   narrow,
+  short = false,
   rise,
 }: {
   city?: string
   t: number
   narrow: boolean
+  /** On a low window the city shrinks to leave room for the words. */
+  short?: boolean
   rise: number
 }) {
   const night = t >= SUNSET
@@ -125,12 +128,12 @@ export function Skyline({
     ? (t - SUNSET) / 330
     : (t - AXIS[0]) / (SUNSET - AXIS[0])
   // Beside the words on a wide card, and beneath them on a phone.
-  const x = narrow ? -90 + share * 560 : 322 + share * 34
-  const y = 134 - height(t) * (narrow ? 78 : rise)
+  const x = narrow ? -90 + share * 560 : (short ? 374 : 322) + share * 34
+  const y = 134 - height(t) * (narrow ? 78 : short ? rise * 1.18 : rise)
   return (
     <svg
       className="skyline"
-      viewBox={narrow ? '-130 0 660 150' : '0 0 400 150'}
+      viewBox={narrow || short ? '-130 0 660 150' : '0 0 400 150'}
       preserveAspectRatio="xMidYMax slice"
       aria-hidden="true"
     >
