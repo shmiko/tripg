@@ -11,7 +11,7 @@ function checkFile(name) {
 }
 
 function checkPackage() {
-  for (const name of ['package.json', 'app.js', 'server.js', 'auth.js', 'db.js', 'storage.js', 'mysql.js', 'staging.js', 'dist/index.html']) {
+  for (const name of ['package.json', 'app.js', 'server.js', 'auth.js', 'db.js', 'storage.js', 'mysql.js', 'staging.js', 'dist/index.html', 'dist/classic.html']) {
     checkFile(name);
   }
   const manifest = path.join(root, 'build-files.json');
@@ -25,14 +25,18 @@ function checkPackage() {
     }
     console.log('OK  All packaged frontend assets match their checksums');
   }
-  const html = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8');
+  for (const page of ['dist/index.html', 'dist/classic.html']) checkPage(page);
+}
+
+function checkPage(page) {
+  const html = fs.readFileSync(path.join(root, page), 'utf8');
   const refs = Array.from(html.matchAll(/(?:src|href)=["'](?:\.\/|\/)?((?:assets|images)\/[\w./-]+)["']/g),
     match => match[1]);
   if (!refs.some(ref => ref.endsWith('.js')) || !refs.some(ref => ref.endsWith('.css'))) {
     throw new Error('The Vite entry script or stylesheet is missing. Upload the complete dist folder.');
   }
   for (const ref of refs) {
-    if (ref.split('/').includes('..')) throw new Error('Invalid path in dist/index.html');
+    if (ref.split('/').includes('..')) throw new Error('Invalid path in ' + page);
     checkFile('dist/' + ref);
   }
 }

@@ -46,9 +46,9 @@ The host needs Git, Bash, npm, Node, flock, timeout, OpenSSL, curl, local loopba
 - The launcher reads an atomically replaced pointer. Cron requests a Passenger restart and calls the HTTPS health URL. The selected worker must handle this specific request and confirm the database is healthy via a private file. Basic authentication remains active. A stale response or login prompt alone cannot succeed.
 - A preparation error leaves the current release selected and retries on the next check. A failed activation restores the old pointer, requests another restart and blocks that failed commit until a new commit or a manual retry. An interruption mid-switch restores the saved pointer on the next run. Verify recovery on the site because Passenger restart behavior depends on the host.
 
-## Design preview
+## Classic planner
 
-`/concept.html` previews the new design on the live host, behind the same staging login. It reads and saves the same trips as the current planner, for guests and signed-in accounts. The current planner stays at the root address.
+The previous planner stays at `/classic.html`, behind the same staging login. Both designs read and save the same trips and accounts, so you can switch between them at any time. `/concept.html`, the address of the earlier preview, redirects to the homepage.
 
 ## Updating an older cPanel deployment script
 

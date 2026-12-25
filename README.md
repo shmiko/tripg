@@ -2,7 +2,9 @@
 
 Open Singapore Adventure on Day 4 for the Marina Bay example. The illustration, identity and thumbnails come from the supplied design boards on pages 14–16. Some thumbnails are low resolution. The sample times, places and coordinates are illustrative.
 
-## Try it
+The homepage is the new design, in `index.html` and `src/concept/`. The previous planner is at `/classic.html`, in `classic.html` and `src/main.tsx`. Both use the same trips, accounts and API. The feature notes below describe the classic planner.
+
+## Try the classic planner
 
 - Select a day, then a map pin. Its itinerary row is highlighted. Open the preview card to see notes and a directions link. Solid lines show estimated local walks. Dashed lines show direct distances and may cross water or buildings.
 - Use **Add stop** or the map pin tool. Choose a Singapore place for sample details, drop a pin, or enter coordinates manually. A text address alone does not generate coordinates. Use the ellipsis on a stop to edit or remove it.

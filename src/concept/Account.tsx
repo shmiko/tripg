@@ -6,6 +6,11 @@ import { findCity } from './destinations'
 import { Notice, type Saving } from './saving'
 import { Poster } from './Trips'
 
+// Identify the running bundle even if the server has changed since page load.
+const build = new URL(import.meta.url).pathname.match(
+  /\/assets\/index-([\w-]+)\.js$/,
+)?.[1]
+
 type Mode = 'login' | 'register' | 'password' | 'profile'
 const words = {
   login: { title: 'Sign in', action: 'Sign in' },
@@ -211,6 +216,7 @@ export function AccountPage({
             </p>
           </>
         )}
+        {build && <p className="hint build">CALMAPIT build {build}</p>}
       </form>
     </main>
   )
