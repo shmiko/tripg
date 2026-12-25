@@ -28,13 +28,13 @@ In **Setup Node.js App → Create Application**, choose the following settings.
 
 | Field | Value |
 | --- | --- |
-| Node.js version | 24.x recommended, or 22.13+ in 22.x. Node 20.20.2 works with MySQL for private testing only. |
+| Node.js version | 24.x recommended, supported until April 2028. 22.13+ in 22.x also works |
 | Application mode | Production (sets NODE_ENV to production) |
 | Application root | The folder relative to your cPanel home, e.g. apps/tripg-v04 |
 | Application URL | Your HTTPS subdomain with the path blank |
 | Application startup file | app.js |
 
-Node 20 is end-of-life. Ask the host for a supported version before public launch. Node 19 is unsupported. Passenger manages the port. If cPanel requires an empty folder, create an app in a fresh private directory first, replace the generated sample app with this archive and keep the host's configuration files.
+Node 20 stopped getting security updates in April 2026. To move an existing installation, see [Upgrading Node](DEPLOY.md#upgrading-node). Node 19 is unsupported. Passenger manages the port. If cPanel requires an empty folder, create an app in a fresh private directory first, replace the generated sample app with this archive and keep the host's configuration files.
 
 Add the following environment variables. On hosts that only show the variables after creation, keep access restricted until they are set.
 

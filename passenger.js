@@ -3,6 +3,16 @@ const fs = require('node:fs');
 const { join } = require('node:path');
 const state = join(__dirname, '.calmapit-deploy');
 const pointer = join(state, 'current');
+// cron can't see which Node version cPanel selected. Leave it a note.
+if (fs.existsSync(state)) {
+  try {
+    const note = join(state, 'node.' + process.pid);
+    fs.writeFileSync(note, process.versions.node + '\n', { mode: 0o600 });
+    fs.renameSync(note, join(state, 'node'));
+  } catch (error) {
+    console.error('Could not record the Node version.', error.code);
+  }
+}
 const current = fs.existsSync(pointer) ? fs.readFileSync(pointer, 'utf8').trim() : 'original';
 
 if (current === 'original') {
