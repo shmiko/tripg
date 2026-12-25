@@ -13,32 +13,12 @@ import {
   Train,
   Utensils,
 } from 'lucide-react'
-import type { Activity, Place, Trip } from './types'
-import { duration, photo } from './helpers'
+import type { Place, Trip } from './types'
+import { asPlace, duration, key, photo, samePlace } from './helpers'
 import { singapore } from './demo'
 import { places, searchCities } from './places'
 import { mapsLink } from './routes'
 
-export function asPlace(a: Activity): Place {
-  const { date, time, ...place } = a
-  return place
-}
-function key(s: string) {
-  return s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-}
-export function samePlace(a: Place, b: Place) {
-  return (
-    a.id === b.id ||
-    (key(a.title) === key(b.title) &&
-      (a.lat != null && a.lng != null
-        ? a.lat === b.lat && a.lng === b.lng
-        : key(a.location) === key(b.location)))
-  )
-}
 const catalog = [
   ...places,
   ...singapore.activities.map((a) => ({
