@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Car,
+  ChevronLeft,
   Footprints,
   Pause,
   Play,
@@ -14,10 +15,15 @@ import {
 import '@fontsource-variable/jost'
 import '@fontsource-variable/sofia-sans-condensed'
 import { singapore } from '../demo'
+import { loadTrips } from '../storage'
+import { searchCities } from '../places'
+import type { Point } from '../routes'
 import { dates, directions, formatDate, ordered } from '../helpers'
 import { dayTitle } from '../Schedule'
 import type { Activity, Place, Trip } from '../types'
 import { DayMap, dusk, gold } from './DayMap'
+import { cityOf, findCity, sheetsFor } from './destinations'
+import { NewTrip, Trips, today } from './Trips'
 import { Scene } from './scenes'
 import { Skyline, height, sky, strip } from './sky'
 import {
@@ -52,15 +58,49 @@ const kinds = {
 
 type Drag = { id: string; date: string; start: number; duration: number }
 
-function App() {
-  const [trip, setTrip] = useState<Trip>(singapore)
+function Planner({
+  initial,
+  keep,
+  home,
+}: {
+  initial: Trip
+  keep: (t: Trip) => void
+  home: () => void
+}) {
+  const [trip, setTrip] = useState(initial)
+  useEffect(() => keep(trip), [trip])
+  const sheets = useMemo(() => sheetsFor(trip.destination), [trip.destination])
+  const city = findCity(trip.destination)
+  const [centre, setCentre] = useState<Point | undefined>(city?.centre)
+  useEffect(() => {
+    if (city) return
+    searchCities(cityOf(trip.destination))
+      .then(([c]) => {
+        if (c && c.lat !== null && c.lng !== null) setCentre([c.lat, c.lng])
+      })
+      .catch(() => {
+        // The world map still shows without a starting point.
+      })
+  }, [trip.destination])
   const [past, setPast] = useState<Trip[]>([])
-  const [active, setActive] = useState(3)
+  const [active, setActive] = useState(() =>
+    trip.id === 'singapore' && !dates(trip).includes(today())
+      ? 3
+      : Math.max(0, dates(trip).indexOf(today())),
+  )
   const [whole, setWhole] = useState(false)
-  const [t, setT] = useState(12 * 60 + 20)
+  const [t, setT] = useState(() => {
+    if (trip.id === 'singapore') return 12 * 60 + 20
+    const first = segments(
+      ordered(trip.activities).filter((a) => a.date === dates(trip)[active]),
+    ).find((s) => s.type === 'stop')
+    return first ? clamp(first.from, A0, A1) : 9 * 60 + 30
+  })
   const [playing, setPlaying] = useState(false)
   const [picked, setPicked] = useState('')
-  const [gapAfter, setGapAfter] = useState('')
+  const [gapAfter, setGapAfter] = useState(
+    trip.activities.length ? '' : 'start',
+  )
   const [drag, setDrag] = useState<Drag>()
   const [adding, setAdding] = useState(false)
   const [said, setSaid] = useState('')
@@ -119,6 +159,9 @@ function App() {
     setPast(past.slice(0, -1))
     setSaid('Change undone.')
   }
+  const starting = gapAfter === 'start'
+  const fresh = starting ? guide(trip).slice(0, 6) : []
+
   function insert(place: Place, start: number, stay = place.duration) {
     const id = crypto.randomUUID()
     const a: Activity = {
@@ -132,9 +175,10 @@ function App() {
       { ...trip, activities: [...trip.activities, a] },
       `${place.title} added at ${a.time}.`,
     )
-    setGapAfter('')
     setAdding(false)
-    choose(a)
+    // Keep the ideas open while someone fills an empty trip.
+    if (starting) travelTo(start)
+    else choose(a)
   }
   function choose(a: Activity) {
     const i = days.indexOf(a.date)
@@ -275,10 +319,13 @@ function App() {
   }
 
   function row(list: Segment[], vertical = false, compact = false) {
+    // Very early or late stops stay reachable at the ends of the line.
+    const first = (s: Segment) => clamp(s.from, A0, A1 - 20)
+    const last = (s: Segment) => clamp(s.to, first(s), A1)
     const place = (s: Segment) =>
       vertical
-        ? { top: (s.from - A0) * PX, height: (s.to - s.from) * PX }
-        : { left: pct(s.from), width: `calc(${pct(A0 + s.to - s.from)})` }
+        ? { top: (first(s) - A0) * PX, height: (last(s) - first(s)) * PX }
+        : { left: pct(first(s)), width: pct(A0 + last(s) - first(s)) }
     return list.map((s) => {
       if (s.type === 'stop') {
         const a = s.stop
@@ -371,6 +418,19 @@ function App() {
   // The overview always uses daylight so every day can be compared.
   const shade = whole ? 13 * 60 : t
   const air = sky(shade)
+  const empty = (style?: React.CSSProperties) => (
+    <button
+      className={'free first' + (starting ? ' chosen' : '')}
+      style={style ?? { left: pct(9 * 60), width: '56%' }}
+      onClick={() => {
+        setPicked('')
+        setGapAfter('start')
+      }}
+    >
+      <Plus />
+      <span>Choose a first place</span>
+    </button>
+  )
   const suggestions = gap ? ideas(trip, gap) : []
   const tight = lines.map((l) =>
     l.some((s) => (s.type === 'travel' && s.short > 0) || (s.type === 'stop' && s.clash)),
@@ -394,6 +454,8 @@ function App() {
     >
       <section className="stage">
         <DayMap
+          sheets={sheets}
+          centre={centre}
           days={lines}
           active={active}
           whole={whole}
@@ -404,8 +466,10 @@ function App() {
           choose={choose}
         />
         <header>
-          <Skyline t={shade} narrow={narrow} rise={whole ? 142 : 226} />
-          <p>{trip.title}</p>
+          <Skyline city={city?.slug} t={shade} narrow={narrow} rise={whole ? 142 : 226} />
+          <button className="back" onClick={home}>
+            <ChevronLeft /> {trip.title}
+          </button>
           {whole ? (
             <>
               <h1>{days.length} days</h1>
@@ -484,6 +548,52 @@ function App() {
                 Remove
               </button>
             </div>
+          </aside>
+        )}
+        {starting && (
+          <aside aria-label={'Ideas for ' + cityOf(trip.destination)}>
+            <button
+              className="close"
+              aria-label="Close"
+              onClick={() => setGapAfter('')}
+            >
+              <X />
+            </button>
+            <h2>{city ? 'Ideas for ' : 'Your days in '}{cityOf(trip.destination)}</h2>
+            <p>
+              {fresh.length
+                ? `Tap to add to ${formatDate(days[active])}. Travel time is worked out for you.`
+                : city
+                  ? 'Everything in the guide is in your trip. Add your own places by name.'
+                  : 'There are no ready-made ideas here yet. Add your own places by name.'}
+            </p>
+            <ul>
+              {fresh.map((p) => (
+                <li key={p.id}>
+                  <button onClick={() => insert(p, firstRoom(line, p))}>
+                    <i className={'stamp kind-' + p.kind}>
+                      <Scene place={p} />
+                    </i>
+                    <span>
+                      <strong>{p.title}</strong>
+                      Usually {span(p.duration)}
+                    </span>
+                    <Plus />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {!fresh.length && (
+              <button
+                className="own"
+                onClick={() => {
+                  setGapAfter('')
+                  setAdding(true)
+                }}
+              >
+                Add a place
+              </button>
+            )}
           </aside>
         )}
         {gap && (
@@ -571,6 +681,14 @@ function App() {
               </button>
             )}
             <button
+              className="round only-phone"
+              aria-label="My trips"
+              title="My trips"
+              onClick={home}
+            >
+              <ChevronLeft />
+            </button>
+            <button
               className="round"
               aria-label="Undo"
               title="Undo"
@@ -625,7 +743,10 @@ function App() {
                   {hhmm(h)}
                 </time>
               ))}
-              <div className="lane">{row(line, true)}</div>
+              <div className="lane">
+                {row(line, true)}
+                {!line.length && empty({ top: 150 * PX, height: 240 * PX })}
+              </div>
             </div>
           </div>
         ) : (
@@ -677,10 +798,15 @@ function App() {
                   <strong>
                     {formatDate(d, { weekday: 'short', day: 'numeric' })}
                   </strong>
-                  <span>{dayTitle(trip, i)}</span>
+                  <span>
+                    {trip.id === 'singapore'
+                      ? dayTitle(trip, i)
+                      : `Day ${i + 1}`}
+                  </span>
                 </button>
                 <div className="track">
                   {row(lines[i], false, whole)}
+                  {!whole && i === active && !line.length && empty()}
                   {!whole && i === active && (
                     <div className="playhead" style={{ left: pct(t) }} />
                   )}
@@ -774,4 +900,54 @@ function AddPlace({
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+function App({ initial }: { initial: Trip[] }) {
+  const [trips, setTrips] = useState(initial)
+  const [route, setRoute] = useState(location.hash.slice(1))
+  useEffect(() => {
+    const change = () => {
+      setRoute(location.hash.slice(1))
+      scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', change)
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
+  const go = (to: string) => {
+    location.hash = to
+  }
+  const trip = trips.find((t) => route === 'trip/' + t.id)
+  if (trip)
+    return (
+      <Planner
+        key={trip.id}
+        initial={trip}
+        home={() => go('trips')}
+        keep={(next) =>
+          setTrips((all) => all.map((t) => (t.id === next.id ? next : t)))
+        }
+      />
+    )
+  if (route === 'new')
+    return (
+      <NewTrip
+        back={() => go('trips')}
+        save={(t) => {
+          setTrips((all) => [...all, t])
+          go('trip/' + t.id)
+        }}
+      />
+    )
+  return (
+    <Trips
+      trips={trips}
+      open={(t) => go('trip/' + t.id)}
+      create={() => go('new')}
+    />
+  )
+}
+
+// The preview reads the visitor's own trips and never writes them back.
+const root = createRoot(document.getElementById('root')!)
+loadTrips()
+  .then((w) => w.trips)
+  .catch(() => [singapore])
+  .then((trips) => root.render(<App initial={trips} />))

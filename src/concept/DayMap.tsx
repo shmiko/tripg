@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { atlas } from '../atlas'
 import type { Point } from '../routes'
 import type { Activity } from '../types'
 import type { Segment } from './dayline'
+import type { Sheet } from './destinations'
 
 const credit =
   '<a href="https://openfreemap.org/">OpenFreeMap</a>, <a href="https://openmaptiles.org/">OpenMapTiles</a>, <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>'
@@ -21,6 +21,8 @@ export function gold(t: number) {
 }
 
 type Props = {
+  sheets: Sheet[]
+  centre?: Point
   days: Segment[][]
   active: number
   whole: boolean
@@ -38,17 +40,26 @@ export function DayMap(p: Props) {
   choose.current = p.choose
   const pins = useRef(new Map<string, HTMLElement>())
   const fit = useRef(() => {})
+  const bounds = ([w, s, e, n]: Sheet['box']) =>
+    L.latLngBounds([s, w], [n, e])
+  const world = bounds(p.sheets[0].box)
+  // City sheets are 1800 pixels wide. Going much closer than that blurs them.
+  const [west, , east] = p.sheets[0].box
+  const closest = p.sheets[0].url.endsWith('world')
+    ? 4.2
+    : p.sheets.length > 1
+      ? 15.6
+      : Math.min(15.6, Math.log2((360 * 1800) / 256 / (east - west)) + 1)
 
   useEffect(() => {
     const m = L.map(box.current!, {
       attributionControl: false,
       zoomControl: false,
       zoomSnap: 0.1,
-      maxZoom: 17,
+      maxZoom: closest + 1.4,
     })
     map.current = m
     L.control.attribution({ prefix: false, position: 'bottomright' }).addTo(m)
-    const world = L.latLngBounds(atlas[0].bounds)
     m.options.maxBoundsViscosity = 1
     m.setMaxBounds(world)
     m.createPane('gold').style.zIndex = '250'
@@ -61,15 +72,14 @@ export function DayMap(p: Props) {
     }).addTo(m)
     // The night edition sits above the day map and fades in after sunset.
     m.createPane('night').style.zIndex = '300'
-    atlas.forEach(({ bounds }, i) => {
-      const sheet = './images/poster/' + (i ? 'city' : 'wide')
+    p.sheets.forEach(({ url, box }, i) => {
       const layers = [
-        L.imageOverlay(sheet + '-day.webp', bounds, {
+        L.imageOverlay(url + '-day.webp', bounds(box), {
           pane: 'tilePane',
           zIndex: i + 1,
           attribution: i ? '' : credit,
         }).addTo(m),
-        L.imageOverlay(sheet + '-night.webp', bounds, {
+        L.imageOverlay(url + '-night.webp', bounds(box), {
           pane: 'night',
           zIndex: i + 1,
         }).addTo(m),
@@ -80,8 +90,8 @@ export function DayMap(p: Props) {
           layers.forEach((l) => l.setOpacity(m.getZoom() >= 13 ? 1 : 0)),
         )
     })
-    m.setView([1.29, 103.85], 13)
-    sun.current = L.marker([1.29, 103.85], {
+    m.setView(p.centre ?? world.getCenter(), 3)
+    sun.current = L.marker(world.getCenter(), {
       icon: L.divIcon({ className: 'sun-pin', iconSize: [30, 30] }),
       interactive: false,
       keyboard: false,
@@ -156,13 +166,20 @@ export function DayMap(p: Props) {
     }
     fit.current = () => {
       const size = m.getSize()
-      if (!size.x || !size.y || !points.length) return
+      if (!size.x || !size.y) return
       // Never show past the edge of the printed map.
-      const world = L.latLngBounds(atlas[0].bounds)
       m.setMinZoom(m.getBoundsZoom(world, true))
+      if (!points.length) {
+        m.setView(
+          p.centre ?? world.getCenter(),
+          p.centre && closest < 6 ? closest : m.getMinZoom(),
+          { animate: false },
+        )
+        return
+      }
       m.fitBounds(L.latLngBounds(points), {
         animate: false,
-        maxZoom: 15.6,
+        maxZoom: closest,
         paddingTopLeft: p.narrow ? [40, p.whole ? 140 : 186] : [Math.min(440, size.x * 0.31), 60],
         paddingBottomRight: p.narrow ? [40, p.whole ? 76 : 92] : [150, 76],
       })
@@ -175,7 +192,7 @@ export function DayMap(p: Props) {
       m.off('zoomend moveend', arrange)
       layer.remove()
     }
-  }, [signature, p.whole, p.narrow])
+  }, [signature, p.whole, p.narrow, p.centre?.[0]])
 
   useEffect(() => {
     const layer = L.layerGroup().addTo(map.current!)
