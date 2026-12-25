@@ -25,6 +25,7 @@ import {
   dates,
   directions,
   formatDate,
+  key as fold,
   ordered,
   samePlace,
 } from '../helpers'
@@ -43,6 +44,7 @@ import {
   type Side,
 } from './Panels'
 import { TripPage, Trips, today } from './Trips'
+import { searchPlaces } from './search'
 import { Scene } from './scenes'
 import { Skyline, height, sky, strip } from './sky'
 import {
@@ -729,8 +731,8 @@ function Planner({
               {fresh.length
                 ? `Tap to add to ${formatDate(days[active])}. Travel time is worked out for you.`
                 : city
-                  ? 'Everything in the guide is in your trip. Add your own places by name.'
-                  : 'There are no ready-made ideas here yet. Add your own places by name.'}
+                  ? 'Everything in the guide is in your trip. Search for anywhere else.'
+                  : 'There are no ready-made ideas here yet. Search for your hotel, a restaurant or a sight.'}
             </p>
             <ul>
               {fresh.map((p) => (
@@ -914,6 +916,7 @@ function Planner({
         </div>
         {adding && (
           <AddPlace
+            centre={centre}
             choices={guide(trip)}
             saved={saved}
             planned={trip.activities}
@@ -1025,6 +1028,7 @@ function Planner({
 }
 
 function AddPlace({
+  centre,
   choices,
   saved,
   planned,
@@ -1034,6 +1038,8 @@ function AddPlace({
   add,
   close,
 }: {
+  /** Results near here come first. */
+  centre?: Point
   choices: Place[]
   saved: Place[]
   planned: Place[]
@@ -1049,6 +1055,48 @@ function AddPlace({
   const found = (only ? saved : choices)
     .filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase()))
     .slice(0, only ? 300 : 6)
+  const [results, setResults] = useState<Place[]>([])
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
+  const query = q.trim()
+  useEffect(() => {
+    setResults([])
+    if (only || query.length < 3) return setState('idle')
+    setState('busy')
+    const search = new AbortController()
+    // Wait for a pause in typing rather than asking about every letter.
+    const timer = setTimeout(() => {
+      searchPlaces(query, centre, search.signal)
+        .then((next) => {
+          if (search.signal.aborted) return
+          setResults(next)
+          setState('done')
+        })
+        .catch(() => {
+          if (!search.signal.aborted) setState('failed')
+        })
+    }, 350)
+    return () => {
+      clearTimeout(timer)
+      search.abort()
+    }
+  }, [query, only, centre?.[0], centre?.[1]])
+  const more = results.filter(
+    (r) => !found.some((p) => fold(p.title) === fold(r.title)),
+  )
+  // Enter takes the top of the list, unless the search only found something
+  // loosely related to what was typed.
+  function enter() {
+    const words = fold(query).split(/\s+/)
+    const close = more.find((p) => {
+      const text = fold(p.title + ' ' + p.location)
+      return words.every((w) => text.includes(w))
+    })
+    add(found[0] ?? close ?? own())
+  }
+  const [entered, setEntered] = useState(false)
+  useEffect(() => {
+    if (entered && state !== 'busy') enter()
+  }, [entered, state])
   const own = (): Place => ({
     id: '',
     title: q.trim(),
@@ -1065,7 +1113,9 @@ function AddPlace({
       className="finder"
       onSubmit={(e) => {
         e.preventDefault()
-        if (q.trim()) add(found[0] ?? own())
+        if (!query) return
+        if (found.length || state !== 'busy') enter()
+        else setEntered(true)
       }}
     >
       <div>
@@ -1073,7 +1123,10 @@ function AddPlace({
           autoFocus
           value={q}
           maxLength={200}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value)
+            setEntered(false)
+          }}
           aria-label={'Add a place to ' + day}
           placeholder={'Add a place to ' + day}
         />
@@ -1100,7 +1153,7 @@ function AddPlace({
         </p>
       )}
       <ul>
-        {found.map((p) => (
+        {[...found, ...more].map((p) => (
           <li key={p.id} className="pair">
             <button type="button" onClick={() => add(p)}>
               <i className={'stamp kind-' + p.kind}>
@@ -1110,7 +1163,9 @@ function AddPlace({
                 <strong>{p.title}</strong>
                 {planned.some((a) => samePlace(a, p))
                   ? 'Already in your trip'
-                  : 'Usually ' + span(p.duration)}
+                  : p.id.startsWith('osm-') && p.location
+                    ? p.location
+                    : 'Usually ' + span(p.duration)}
               </span>
             </button>
             <Keep title={p.title} kept={kept(p)} toggle={() => toggle(p)} />
@@ -1128,6 +1183,30 @@ function AddPlace({
           </li>
         )}
       </ul>
+      {state !== 'idle' && (
+        <p className="source" role="status">
+          {state === 'busy' ? (
+            'Searching…'
+          ) : state === 'failed' ? (
+            'Search isn’t available right now. You can still add it by name.'
+          ) : results.length ? (
+            <>
+              Places from{' '}
+              <a
+                href="https://www.openstreetmap.org/copyright"
+                target="_blank"
+                rel="noreferrer"
+              >
+                OpenStreetMap
+              </a>
+            </>
+          ) : found.length ? (
+            ''
+          ) : (
+            'Nothing found nearby. Check the spelling, or add it by name.'
+          )}
+        </p>
+      )}
     </form>
   )
 }
