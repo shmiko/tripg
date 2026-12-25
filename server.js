@@ -17,7 +17,7 @@ function staticFiles(dist) {
     for (const entry of readdirSync(join(dist, prefix), { withFileTypes: true })) {
       const name = entry.name;
       if (name.startsWith('.')) continue;
-      if (!prefix && !['index.html', 'favicon.svg', 'assets', 'images'].includes(name)) continue;
+      if (!prefix && !['index.html', 'concept.html', 'favicon.svg', 'assets', 'images'].includes(name)) continue;
       const path = prefix + '/' + name;
       if (entry.isDirectory()) visit(path);
       const type = MIME.get(name.split('.').pop().toLowerCase());

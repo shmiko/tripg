@@ -427,6 +427,9 @@ function App() {
             </>
           )}
         </header>
+        <p className="preview">
+          Preview. Changes aren’t saved. <a href="./">Current planner</a>
+        </p>
         {stop && (
           <aside aria-label={stop.title}>
             <div className={'plate kind-' + stop.kind}>
