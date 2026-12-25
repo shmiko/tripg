@@ -4,6 +4,8 @@ The Singapore overview and city maps in `public/images/atlas*.png` and the walki
 
 The walking graph is a derivative database distributed under the [Open Database Licence 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Its source is the OpenFreeMap planet snapshot `20261122_124456_pt`. When distributing the app or resulting maps, retain the visible credits and licence links. Provide recipients with the machine-readable graph under the same licence. Both ZIPs include the graph in `dist/assets/walking-graph-*.json`. Select **Journey → Walk → Download walking data** on a day with walking estimates. The full project ZIP also includes the original graph and generator.
 
+The day and night poster maps in `public/images/poster` are further renderings of the same OpenFreeMap data, drawn by `tools/map/render.mjs`. The same credits and licence links apply.
+
 ## What the estimates mean
 
 The browser loads the graph on demand for central Singapore, Sentosa, Mandai and the Changi airport precinct. Once loaded, the planner calculates routes locally. No destination or GPS data is sent to a routing service. A fresh visit still needs the app and its assets.

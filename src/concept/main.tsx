@@ -1,0 +1,774 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Car,
+  Footprints,
+  Pause,
+  Play,
+  Plus,
+  Undo2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import '@fontsource-variable/jost'
+import '@fontsource-variable/sofia-sans-condensed'
+import { singapore } from '../demo'
+import { dates, directions, formatDate, ordered } from '../helpers'
+import { dayTitle } from '../Schedule'
+import type { Activity, Place, Trip } from '../types'
+import { DayMap, dusk, gold } from './DayMap'
+import { Scene } from './scenes'
+import { Skyline, height, sky, strip } from './sky'
+import {
+  AXIS,
+  firstRoom,
+  guide,
+  hhmm,
+  ideas,
+  locate,
+  mins,
+  segments,
+  span,
+  useMedia,
+  useWalks,
+  type Segment,
+} from './dayline'
+import './concept.css'
+
+const [A0, A1] = AXIS
+const pct = (m: number) => ((m - A0) / (A1 - A0)) * 100 + '%'
+const PX = 1.7 // Phone layout, pixels per minute.
+const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n))
+const hours = Array.from({ length: (A1 - A0) / 60 + 1 }, (_, i) => A0 + i * 60)
+
+const kinds = {
+  Sight: 'Sights',
+  Food: 'Food',
+  Activity: 'Activities',
+  Stay: 'Stays',
+  Transport: 'Transport',
+}
+
+type Drag = { id: string; date: string; start: number; duration: number }
+
+function App() {
+  const [trip, setTrip] = useState<Trip>(singapore)
+  const [past, setPast] = useState<Trip[]>([])
+  const [active, setActive] = useState(3)
+  const [whole, setWhole] = useState(false)
+  const [t, setT] = useState(12 * 60 + 20)
+  const [playing, setPlaying] = useState(false)
+  const [picked, setPicked] = useState('')
+  const [gapAfter, setGapAfter] = useState('')
+  const [drag, setDrag] = useState<Drag>()
+  const [adding, setAdding] = useState(false)
+  const [said, setSaid] = useState('')
+  const narrow = useMedia('(max-width: 760px)')
+  const scroller = useRef<HTMLDivElement>(null)
+  const days = dates(trip)
+
+  const live = useMemo(
+    () =>
+      drag
+        ? trip.activities.map((a) =>
+            a.id === drag.id
+              ? {
+                  ...a,
+                  date: drag.date,
+                  time: hhmm(drag.start),
+                  duration: drag.duration,
+                }
+              : a,
+          )
+        : trip.activities,
+    [trip, drag],
+  )
+  const byDay = useMemo(
+    () => days.map((d) => ordered(live).filter((a) => a.date === d)),
+    [live],
+  )
+  const version = useWalks(byDay)
+  const lines = useMemo(() => byDay.map(segments), [byDay, version])
+  const line = lines[active]
+  const now = locate(line, t)
+  const stop = live.find((a) => a.id === picked)
+  const gap = line.find(
+    (s): s is Segment & { type: 'free' } =>
+      s.type === 'free' && s.prev.id === gapAfter,
+  )
+
+  function commit(next: Trip, message: string) {
+    setPast((p) => [...p.slice(-30), trip])
+    setTrip(next)
+    setSaid(message)
+  }
+  function change(a: Activity, message = `${a.title} is now at ${a.time}.`) {
+    commit(
+      {
+        ...trip,
+        activities: trip.activities.map((x) => (x.id === a.id ? a : x)),
+      },
+      message,
+    )
+  }
+  function undo() {
+    const last = past.at(-1)
+    if (!last) return
+    setTrip(last)
+    setPast(past.slice(0, -1))
+    setSaid('Change undone.')
+  }
+  function insert(place: Place, start: number, stay = place.duration) {
+    const id = crypto.randomUUID()
+    const a: Activity = {
+      ...place,
+      id,
+      date: days[active],
+      time: hhmm(start),
+      duration: stay,
+    }
+    commit(
+      { ...trip, activities: [...trip.activities, a] },
+      `${place.title} added at ${a.time}.`,
+    )
+    setGapAfter('')
+    setAdding(false)
+    choose(a)
+  }
+  function choose(a: Activity) {
+    const i = days.indexOf(a.date)
+    if (i >= 0) setActive(i)
+    setGapAfter('')
+    setPicked(a.id)
+    travelTo(mins(a.time))
+  }
+  function travelTo(m: number) {
+    setPlaying(false)
+    setT(clamp(m, A0, A1))
+  }
+  function openDay(i: number) {
+    setActive(i)
+    setPicked('')
+    setGapAfter('')
+    const first = lines[i][0]
+    travelTo(first ? first.from : 9 * 60)
+  }
+  function nudge(a: Activity, by: number) {
+    const start = clamp(mins(a.time) + by, A0, A1 - 15)
+    change({ ...a, time: hhmm(start) })
+    travelTo(start)
+  }
+
+  useEffect(() => {
+    if (!playing) return
+    const last = line.at(-1)
+    const end = Math.min(A1, (last?.to ?? A0) + 20)
+    let at = t >= end ? (line[0]?.from ?? A0) - 10 : t
+    let before = performance.now()
+    let frame = requestAnimationFrame(function step(time) {
+      at += ((time - before) / 1000) * 55
+      before = time
+      setT(Math.min(at, end))
+      if (at >= end) setPlaying(false)
+      else frame = requestAnimationFrame(step)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [playing, active])
+
+  // On a phone the scroll position is the time of day.
+  useEffect(() => {
+    const el = scroller.current
+    if (narrow && !whole && el && Math.abs(el.scrollTop - (t - A0) * PX) > 2)
+      el.scrollTop = (t - A0) * PX
+  }, [t, narrow, whole])
+
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPicked('')
+        setGapAfter('')
+        setAdding(false)
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key === 'z' &&
+        !(e.target as HTMLElement).closest('input:not([type=range]),textarea')
+      ) {
+        e.preventDefault()
+        undo()
+      }
+    }
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
+  })
+
+  function startDrag(e: React.PointerEvent, a: Activity, resize: boolean) {
+    if (narrow || e.button) return
+    e.stopPropagation()
+    const track = (e.currentTarget as HTMLElement).closest('.track')!
+    const scale = (A1 - A0) / track.getBoundingClientRect().width
+    const from = { x: e.clientX, y: e.clientY }
+    let next: Drag | undefined
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - from.x
+      if (!next && Math.hypot(dx, ev.clientY - from.y) < 5) return
+      const by = Math.round((dx * scale) / 5) * 5
+      const row = document
+        .elementsFromPoint(ev.clientX, ev.clientY)
+        .map((x) => x.closest<HTMLElement>('[data-day]')?.dataset.day)
+        .find(Boolean)
+      next = resize
+        ? {
+            id: a.id,
+            date: a.date,
+            start: mins(a.time),
+            duration: clamp(a.duration + by, 15, A1 - mins(a.time)),
+          }
+        : {
+            id: a.id,
+            date: row ?? next?.date ?? a.date,
+            start: clamp(mins(a.time) + by, A0, A1 - 15),
+            duration: a.duration,
+          }
+      setDrag(next)
+    }
+    const stopDrag = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', stopDrag)
+      setDrag(undefined)
+    }
+    const finish = () => {
+      stopDrag()
+      if (!next) return
+      const moved = {
+        ...a,
+        date: next.date,
+        time: hhmm(next.start),
+        duration: next.duration,
+      }
+      // The click that follows a drag must not reopen the old position.
+      window.addEventListener('click', (ev) => ev.stopPropagation(), {
+        capture: true,
+        once: true,
+      })
+      setTimeout(() => window.dispatchEvent(new Event('click')))
+      if (
+        moved.date === a.date &&
+        moved.time === a.time &&
+        moved.duration === a.duration
+      )
+        return
+      change(
+        moved,
+        moved.date !== a.date
+          ? `${a.title} moved to ${formatDate(moved.date)}, ${moved.time}.`
+          : moved.duration !== a.duration
+            ? `${a.title} now lasts ${span(moved.duration)}.`
+            : undefined,
+      )
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', stopDrag)
+  }
+
+  function row(list: Segment[], vertical = false, compact = false) {
+    const place = (s: Segment) =>
+      vertical
+        ? { top: (s.from - A0) * PX, height: (s.to - s.from) * PX }
+        : { left: pct(s.from), width: `calc(${pct(A0 + s.to - s.from)})` }
+    return list.map((s) => {
+      if (s.type === 'stop') {
+        const a = s.stop
+        return (
+          <button
+            key={a.id}
+            style={place(s)}
+            className={
+              `block kind-${a.kind}` +
+              (a.id === picked ? ' chosen' : '') +
+              (a.id === drag?.id ? ' held' : '') +
+              (s.clash ? ' clash' : '')
+            }
+            title={`${a.title}, ${a.time}, ${span(a.duration)}`}
+            onPointerDown={(e) => startDrag(e, a, false)}
+            onClick={() => choose(a)}
+            onKeyDown={(e) => {
+              const by = { ArrowLeft: -15, ArrowRight: 15 }[e.key]
+              if (by) {
+                e.preventDefault()
+                nudge(a, by)
+              }
+            }}
+          >
+            {!compact && <Scene place={a} />}
+            <strong>{a.title}</strong>
+            {!compact && (
+              <span>
+                {s.clash ? (
+                  'Overlaps'
+                ) : (
+                  <>
+                    {hhmm(s.from)}
+                    <b> to {hhmm(s.to)}</b>
+                  </>
+                )}
+              </span>
+            )}
+            {!vertical && !compact && (
+              <i
+                className="grip"
+                onPointerDown={(e) => startDrag(e, a, true)}
+              />
+            )}
+          </button>
+        )
+      }
+      if (s.type === 'travel') {
+        const Icon = s.travel.mode === 'walk' ? Footprints : Car
+        const wide = vertical ? s.to - s.from >= 9 : s.to - s.from >= 14
+        return (
+          <div
+            key={'t' + s.next.id}
+            style={place(s)}
+            className={'travel' + (s.short ? ' short' : '')}
+            title={
+              `About ${s.travel.min} min ${s.travel.mode === 'walk' ? 'walk' : 'ride'} to ${s.next.title}` +
+              (s.short ? `, ${s.short} min short` : '')
+            }
+          >
+            {!compact && (wide || s.short > 0) && (
+              <span>
+                <Icon />
+                {s.short ? `${s.short} short` : s.travel.min}
+                {vertical && ' min'}
+              </span>
+            )}
+          </div>
+        )
+      }
+      return s.to - s.from < 25 || compact ? null : (
+        <button
+          key={'f' + s.prev.id}
+          style={place(s)}
+          className={'free' + (s.prev.id === gapAfter ? ' chosen' : '')}
+          aria-label={`${span(s.to - s.from)} free after ${s.prev.title}. See ideas`}
+          onClick={() => {
+            setPicked('')
+            setGapAfter(s.prev.id)
+            travelTo(s.from + 1)
+          }}
+        >
+          <Plus />
+          <span>{span(s.to - s.from)} free</span>
+        </button>
+      )
+    })
+  }
+
+  // The overview always uses daylight so every day can be compared.
+  const shade = whole ? 13 * 60 : t
+  const air = sky(shade)
+  const suggestions = gap ? ideas(trip, gap) : []
+  const tight = lines.map((l) =>
+    l.some((s) => (s.type === 'travel' && s.short > 0) || (s.type === 'stop' && s.clash)),
+  )
+
+  return (
+    <div
+      className={
+        'app' + (whole ? ' whole' : '') + (dusk(shade) > 0.5 ? ' night' : '')
+      }
+      style={
+        {
+          '--dusk': dusk(shade).toFixed(2),
+          '--gold': gold(shade).toFixed(2),
+          '--top': air.top,
+          '--low': air.low,
+          '--strip': strip,
+          '--lift': (-18 * Math.max(0, height(t))).toFixed(1) + 'px',
+        } as React.CSSProperties
+      }
+    >
+      <section className="stage">
+        <DayMap
+          days={lines}
+          active={active}
+          whole={whole}
+          narrow={narrow}
+          t={t}
+          here={whole ? null : now.point}
+          selected={picked}
+          choose={choose}
+        />
+        <header>
+          <Skyline t={shade} narrow={narrow} rise={whole ? 142 : 226} />
+          <p>{trip.title}</p>
+          {whole ? (
+            <>
+              <h1>{days.length} days</h1>
+              <p className="detail">
+                {narrow
+                  ? 'Tap a day to open it.'
+                  : 'Drag a stop to any day or time.'}
+              </p>
+            </>
+          ) : (
+            <>
+              <time aria-label={hhmm(t)}>
+                {[...hhmm(t)].map((c, i) => (
+                  <span key={i}>{c}</span>
+                ))}
+              </time>
+              <h1>{now.line}</h1>
+              <p className="detail">{now.detail}</p>
+            </>
+          )}
+        </header>
+        {stop && (
+          <aside aria-label={stop.title}>
+            <div className={'plate kind-' + stop.kind}>
+              <Scene place={stop} />
+            </div>
+            <button
+              className="close"
+              aria-label="Close"
+              onClick={() => setPicked('')}
+            >
+              <X />
+            </button>
+            <h2>{stop.title}</h2>
+            <p>
+              {stop.time} to {hhmm(mins(stop.time) + stop.duration)}
+              {stop.location && ', ' + stop.location}
+            </p>
+            <div className="nudge">
+              <button onClick={() => nudge(stop, -15)}>15 min earlier</button>
+              <button onClick={() => nudge(stop, 15)}>15 min later</button>
+            </div>
+            <label>
+              Notes
+              <textarea
+                key={stop.id}
+                rows={3}
+                defaultValue={stop.notes}
+                onBlur={(e) => {
+                  if (e.target.value !== stop.notes)
+                    change({ ...stop, notes: e.target.value }, 'Notes updated.')
+                }}
+              />
+            </label>
+            <div className="foot">
+              <a href={directions(stop)} target="_blank" rel="noreferrer">
+                Get directions
+              </a>
+              <button
+                onClick={() => {
+                  setPicked('')
+                  commit(
+                    {
+                      ...trip,
+                      activities: trip.activities.filter(
+                        (a) => a.id !== stop.id,
+                      ),
+                    },
+                    `${stop.title} removed.`,
+                  )
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          </aside>
+        )}
+        {gap && (
+          <aside aria-label="Ideas for this gap">
+            <button
+              className="close"
+              aria-label="Close"
+              onClick={() => setGapAfter('')}
+            >
+              <X />
+            </button>
+            <h2>{span(gap.to - gap.from)} free</h2>
+            <p>
+              {suggestions.length
+                ? `These fit before ${gap.next.title}, travel included.`
+                : `Nothing in the guide fits before ${gap.next.title}. Keep it open, or add your own place.`}
+            </p>
+            <ul>
+              {suggestions.map((i) => (
+                <li key={i.place.id}>
+                  <button onClick={() => insert(i.place, i.start, i.stay)}>
+                    <i className={'stamp kind-' + i.place.kind}>
+                      <Scene place={i.place} />
+                    </i>
+                    <span>
+                      <strong>{i.place.title}</strong>
+                      {i.reach.min} min{' '}
+                      {i.reach.mode === 'walk' ? 'walk' : 'ride'}, stay{' '}
+                      {span(i.stay)}
+                    </span>
+                    <Plus />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+      </section>
+
+      <section className="panel">
+        <div className="bar">
+          {whole ? (
+            <div className="legend">
+              {Object.entries(kinds).map(([kind, name]) => (
+                <span key={kind}>
+                  <i className={'dot kind-' + kind} />
+                  {name}
+                </span>
+              ))}
+            </div>
+          ) : (
+          <nav aria-label="Days">
+            {days.map((d, i) => (
+              <button
+                key={d}
+                data-day={d}
+                className={drag?.date === d ? 'target' : ''}
+                aria-pressed={i === active}
+                aria-label={
+                  formatDate(d) + (tight[i] ? ', timing needs attention' : '')
+                }
+                onClick={() => {
+                  openDay(i)
+                }}
+              >
+                {formatDate(d, { weekday: 'short' })} <b>{+d.slice(8)}</b>
+                {tight[i] && <i className="warn" />}
+              </button>
+            ))}
+          </nav>
+          )}
+          <div className="acts">
+            {!whole && (
+              <button
+                className="round"
+                aria-label={playing ? 'Pause' : 'Play the day'}
+                title={playing ? 'Pause' : 'Play the day'}
+                onClick={() => {
+                  setPicked('')
+                  setGapAfter('')
+                  setPlaying(!playing)
+                }}
+              >
+                {playing ? <Pause /> : <Play />}
+              </button>
+            )}
+            <button
+              className="round"
+              aria-label="Undo"
+              title="Undo"
+              disabled={!past.length}
+              onClick={undo}
+            >
+              <Undo2 />
+            </button>
+            <button
+              className="zoom"
+              onClick={() => {
+                setPlaying(false)
+                setPicked('')
+                setGapAfter('')
+                setWhole(!whole)
+              }}
+            >
+              {whole ? <ZoomIn /> : <ZoomOut />}
+              {whole ? 'One day' : 'Whole trip'}
+            </button>
+            <button className="add" onClick={() => setAdding(!adding)}>
+              <Plus />
+              Add
+            </button>
+          </div>
+        </div>
+        {adding && (
+          <AddPlace
+            choices={guide(trip)}
+            day={formatDate(days[active])}
+            close={() => setAdding(false)}
+            add={(p) => {
+              setWhole(false)
+              insert(p, firstRoom(line, p))
+            }}
+          />
+        )}
+        {narrow && !whole ? (
+          <div
+            className="vertical"
+            ref={scroller}
+            onScroll={(e) => {
+              if (!playing)
+                setT(clamp(A0 + e.currentTarget.scrollTop / PX, A0, A1))
+            }}
+          >
+            <i className="sun" />
+            <div className="tall" style={{ height: (A1 - A0) * PX }}>
+              <div className="sky" />
+              {hours.map((h) => (
+                <time key={h} style={{ top: (h - A0) * PX }}>
+                  {hhmm(h)}
+                </time>
+              ))}
+              <div className="lane">{row(line, true)}</div>
+            </div>
+          </div>
+        ) : (
+          <div className="rows">
+            <div className="ruler">
+              <span className="label" />
+              <div className="track">
+                {hours.map((h) => (
+                  <time
+                    key={h}
+                    className={h >= 1170 ? 'dark' : ''}
+                    style={{ left: pct(h) }}
+                  >
+                    {Math.floor(h / 60)}
+                  </time>
+                ))}
+                {!whole && (
+                  <input
+                    type="range"
+                    aria-label="Time of day"
+                    aria-valuetext={`${hhmm(t)}. ${now.line}`}
+                    min={A0}
+                    max={A1}
+                    step={1}
+                    value={Math.round(t)}
+                    onChange={(e) => travelTo(+e.target.value)}
+                  />
+                )}
+              </div>
+            </div>
+            {days.map((d, i) => (
+              <div
+                key={d}
+                data-day={d}
+                inert={!whole && i !== active}
+                className={
+                  'row' +
+                  (i === active ? ' active' : '') +
+                  (drag?.date === d ? ' target' : '')
+                }
+              >
+                <button
+                  className="label"
+                  onClick={() => {
+                    if (whole) openDay(i)
+                    setWhole(!whole)
+                  }}
+                >
+                  <strong>
+                    {formatDate(d, { weekday: 'short', day: 'numeric' })}
+                  </strong>
+                  <span>{dayTitle(trip, i)}</span>
+                </button>
+                <div className="track">
+                  {row(lines[i], false, whole)}
+                  {!whole && i === active && (
+                    <div className="playhead" style={{ left: pct(t) }} />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <p className="said" role="status" key={past.length + said}>
+        {said}
+      </p>
+    </div>
+  )
+}
+
+function AddPlace({
+  choices,
+  day,
+  add,
+  close,
+}: {
+  choices: Place[]
+  day: string
+  add: (p: Place) => void
+  close: () => void
+}) {
+  const [q, setQ] = useState('')
+  const found = choices
+    .filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase()))
+    .slice(0, 6)
+  const own = (): Place => ({
+    id: '',
+    title: q.trim(),
+    location: '',
+    kind: 'Sight',
+    duration: 60,
+    lat: null,
+    lng: null,
+    notes: '',
+    image: '',
+  })
+  return (
+    <form
+      className="finder"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (q.trim()) add(found[0] ?? own())
+      }}
+    >
+      <div>
+        <input
+          autoFocus
+          value={q}
+          maxLength={200}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label={'Add a place to ' + day}
+          placeholder={'Add a place to ' + day}
+        />
+        <button type="button" aria-label="Close" onClick={close}>
+          <X />
+        </button>
+      </div>
+      <ul>
+        {found.map((p) => (
+          <li key={p.id}>
+            <button type="button" onClick={() => add(p)}>
+              <i className={'stamp kind-' + p.kind}>
+                <Scene place={p} />
+              </i>
+              <span>
+                <strong>{p.title}</strong>
+                Usually {span(p.duration)}
+              </span>
+            </button>
+          </li>
+        ))}
+        {q.trim() && (
+          <li>
+            <button type="button" onClick={() => add(own())}>
+              <Plus />
+              <span>
+                <strong>Add “{q.trim()}”</strong>
+                One hour, no map pin yet
+              </span>
+            </button>
+          </li>
+        )}
+      </ul>
+    </form>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
