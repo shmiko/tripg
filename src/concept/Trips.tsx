@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Minus, Plus, Search } from 'lucide-react'
+import { ArrowLeft, Minus, PenLine, Plus, Search, UserRound } from 'lucide-react'
 import { dates, range } from '../helpers'
 import { searchCities } from '../places'
 import type { Trip } from '../types'
@@ -37,7 +37,7 @@ function countdown(t: Trip) {
 }
 
 /** The sky and skyline at a destination right now. */
-function Poster({
+export function Poster({
   city,
   children,
 }: {
@@ -74,14 +74,22 @@ export function Trips({
   trips,
   saving,
   open,
+  edit,
+  restore,
+  account,
   create,
 }: {
   trips: Trip[]
   saving: Saving
   open: (t: Trip) => void
+  edit: (t: Trip) => void
+  restore: (t: Trip) => void
+  account: () => void
   create: () => void
 }) {
   const now = today()
+  const [stored, setStored] = useState(false)
+  const archived = trips.filter((t) => t.archived)
   const shown = trips
     .filter((t) => !t.archived)
     .sort((a, b) => {
@@ -97,6 +105,10 @@ export function Trips({
     <main className="trips">
       <div className="top">
         <h1>My trips</h1>
+        <button className="me" onClick={account}>
+          <UserRound />
+          <span>{saving.username ?? 'Sign in'}</span>
+        </button>
         <button className="add" onClick={create}>
           <Plus /> New trip
         </button>
@@ -111,6 +123,14 @@ export function Trips({
                 <p>{range(t)}</p>
               </Poster>
             </button>
+            <button
+              className="edit"
+              aria-label={'Edit details of ' + t.title}
+              title="Trip details"
+              onClick={() => edit(t)}
+            >
+              <PenLine />
+            </button>
           </li>
         ))}
         <li>
@@ -120,6 +140,32 @@ export function Trips({
           </button>
         </li>
       </ul>
+      {archived.length > 0 && (
+        <section className="stored">
+          <button aria-expanded={stored} onClick={() => setStored(!stored)}>
+            {stored ? 'Hide' : 'Show'} {archived.length} archived{' '}
+            {archived.length === 1 ? 'trip' : 'trips'}
+          </button>
+          {stored && (
+            <ul>
+              {archived.map((t) => (
+                <li key={t.id}>
+                  <button onClick={() => open(t)}>
+                    <strong>{t.title}</strong>
+                    {range(t)}
+                  </button>
+                  <button
+                    aria-label={'Restore ' + t.title}
+                    onClick={() => restore(t)}
+                  >
+                    Restore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       <Notice className="note" saving={saving} />
     </main>
   )
@@ -128,20 +174,32 @@ export function Trips({
 type Option = { name: string; detail: string }
 const favourites = ['Tokyo', 'Paris', 'Sydney', 'New York', 'Ubud', 'London']
 
-export function NewTrip({
+const nameFor = (place: string, length: number) =>
+  `${length} ${length === 1 ? 'day' : 'days'} in ${cityOf(place)}`
+
+/** One form plans a new trip and edits the details of an existing one. */
+export function TripPage({
+  trip,
   back,
   save,
 }: {
+  trip?: Trip
   back: () => void
   save: (t: Trip) => void
 }) {
-  const [query, setQuery] = useState('')
-  const [place, setPlace] = useState('')
+  const [query, setQuery] = useState(trip?.destination ?? '')
+  const [place, setPlace] = useState(trip?.destination ?? '')
   const [found, setFound] = useState<Option[]>([])
-  const [start, setStart] = useState(() => later(today(), 30))
-  const [length, setLength] = useState(5)
-  const [people, setPeople] = useState(2)
-  const [title, setTitle] = useState('')
+  const [start, setStart] = useState(() => trip?.start ?? later(today(), 30))
+  const [length, setLength] = useState(trip ? dates(trip).length : 5)
+  const [people, setPeople] = useState(trip?.travellers ?? 2)
+  // A name we made up keeps following the city and the number of days.
+  const [title, setTitle] = useState(
+    !trip || trip.title === nameFor(trip.destination, dates(trip).length)
+      ? ''
+      : trip.title,
+  )
+  const [move, setMove] = useState(true)
 
   useEffect(() => {
     const q = query.trim().toLowerCase()
@@ -183,17 +241,28 @@ export function NewTrip({
   const valid = /^\d{4}-\d\d-\d\d$/.test(start) && Number.isFinite(Date.parse(start))
   const name =
     title.trim() ||
-    (place ? `${length} ${length === 1 ? 'day' : 'days'} in ${cityOf(place)}` : '')
+    (place ? nameFor(place, length) : '')
   function pick(option: string) {
     setPlace(option)
     setQuery(option)
     setFound([])
   }
   const end = valid ? later(start, length - 1) : ''
+  const stops = trip?.activities ?? []
+  const shifted = Boolean(valid && stops.length && start !== trip?.start)
+  const shift =
+    shifted && move ? (Date.parse(start) - Date.parse(trip!.start)) / DAY : 0
+  const activities = shift
+    ? stops.map((a) => ({ ...a, date: later(a.date, shift) }))
+    : stops
+  const outside = valid
+    ? activities.filter((a) => a.date < start || a.date > end)
+    : []
+  const pinned = stops.some((a) => a.lat !== null)
   return (
     <main className="new">
       <button className="back" onClick={back}>
-        <ArrowLeft /> My trips
+        <ArrowLeft /> {trip ? trip.title : 'My trips'}
       </button>
       <div className="easel">
         <Poster city={place ? findCity(place) : undefined}>
@@ -216,23 +285,24 @@ export function NewTrip({
             if (found[0]) pick(found[0].name)
             return
           }
-          if (!valid) return
+          if (!valid || outside.length) return
           save({
-            id: crypto.randomUUID(),
+            ...trip,
+            id: trip?.id ?? crypto.randomUUID(),
             title: name,
             destination: place,
             start,
             end,
             travellers: people,
-            activities: [],
+            activities,
           })
         }}
       >
-        <h1>Where to next?</h1>
+        <h1>{trip ? 'Trip details' : 'Where to next?'}</h1>
         <div className="where">
           <Search />
           <input
-            autoFocus
+            autoFocus={!trip}
             value={query}
             maxLength={200}
             onChange={(e) => {
@@ -275,6 +345,12 @@ export function NewTrip({
             No city by that name. Check the spelling or try the nearest city.
           </p>
         )}
+        {trip && pinned && place && cityOf(place) !== cityOf(trip.destination) && (
+          <p className="hint">
+            Your stops stay in the plan, but their pins won’t show on the{' '}
+            {cityOf(place)} map.
+          </p>
+        )}
         <div className="when">
           <label>
             Leaving
@@ -289,6 +365,25 @@ export function NewTrip({
           <Stepper label="Days" value={length} max={90} set={setLength} />
           <Stepper label="Travellers" value={people} max={99} set={setPeople} />
         </div>
+        {shifted && (
+          <label className="tick">
+            <input
+              type="checkbox"
+              checked={move}
+              onChange={(e) => setMove(e.target.checked)}
+            />
+            Move the stops to the new dates too
+          </label>
+        )}
+        {outside.length > 0 && (
+          <p className="problem" role="alert">
+            {outside[0].title}
+            {outside.length > 1 && ` and ${outside.length - 1} more`}{' '}
+            {outside.length > 1 ? 'fall' : 'falls'} outside these dates. Add
+            days here, or move {outside.length > 1 ? 'them' : 'it'} in the plan
+            first.
+          </p>
+        )}
         <label>
           Trip name
           <input
@@ -298,9 +393,22 @@ export function NewTrip({
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        <button className="add" disabled={!place || !valid}>
-          Create trip
+        <button
+          className="add"
+          disabled={!place || !valid || outside.length > 0}
+        >
+          {trip ? 'Save changes' : 'Create trip'}
         </button>
+        {trip && (
+          <p className="switch">
+            <button
+              type="button"
+              onClick={() => save({ ...trip, archived: !trip.archived })}
+            >
+              {trip.archived ? 'Restore this trip' : 'Archive this trip'}
+            </button>
+          </p>
+        )}
       </form>
     </main>
   )
