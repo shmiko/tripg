@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { Point } from '../routes'
@@ -22,6 +22,10 @@ export function gold(t: number) {
 
 type Props = {
   sheets: Sheet[]
+  /** Draw streets for anywhere, in place of the printed sheets. */
+  live: boolean
+  /** The streets can't be drawn here, so the sheets have to do. */
+  failed: () => void
   centre?: Point
   days: Segment[][]
   active: number
@@ -34,6 +38,10 @@ type Props = {
   /** When set, the next click on the map answers with its position. */
   pick?: (p: Point) => void
 }
+/** Within a day trip of the destination. */
+export function near(centre: Point | undefined, at: Point) {
+  return !centre || L.latLng(centre).distanceTo(at) < 300000
+}
 export function DayMap(p: Props) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map>(null)
@@ -44,14 +52,41 @@ export function DayMap(p: Props) {
   const fit = useRef(() => {})
   const bounds = ([w, s, e, n]: Sheet['box']) =>
     L.latLngBounds([s, w], [n, e])
-  const world = bounds(p.sheets[0].box)
+  const world = bounds(p.live ? [-180, -72, 180, 80] : p.sheets[0].box)
   // City sheets are 1800 pixels wide. Going much closer than that blurs them.
   const [west, , east] = p.sheets[0].box
-  const closest = p.sheets[0].url.endsWith('world')
+  const closest = p.live
+    ? 15.6
+    : p.sheets[0].url.endsWith('world')
     ? 4.2
     : p.sheets.length > 1
       ? 15.6
       : Math.min(15.6, Math.log2((360 * 1800) / 256 / (east - west)) + 1)
+
+  const night = dusk(p.t) > 0 && !p.whole
+  const lit = useRef(false)
+  const [ready, setReady] = useState<typeof import('./liveMap')>()
+  useEffect(() => {
+    if (!p.live) return
+    let current = true
+    // Lettering is drawn onto the map, so its font has to arrive first.
+    Promise.all([import('./liveMap'), document.fonts.load("16px 'Jost Variable'")])
+      .then(([streets]) => {
+        if (!current) return
+        streets.streets('day', 'tilePane', p.failed).addTo(map.current!)
+        setReady(streets)
+      })
+      .catch(() => current && p.failed())
+    return () => {
+      current = false
+    }
+  }, [])
+  // The night edition costs as much to draw as the day, so wait for dusk.
+  useEffect(() => {
+    if (!ready || !night || lit.current) return
+    lit.current = true
+    ready.streets('night', 'night', () => {}).addTo(map.current!)
+  }, [ready, night])
 
   useEffect(() => {
     const m = L.map(box.current!, {
@@ -74,7 +109,8 @@ export function DayMap(p: Props) {
     }).addTo(m)
     // The night edition sits above the day map and fades in after sunset.
     m.createPane('night').style.zIndex = '300'
-    p.sheets.forEach(({ url, box }, i) => {
+    if (p.live) m.attributionControl.addAttribution(credit)
+    else p.sheets.forEach(({ url, box }, i) => {
       const layers = [
         L.imageOverlay(url + '-day.webp', bounds(box), {
           pane: 'tilePane',
@@ -129,7 +165,8 @@ export function DayMap(p: Props) {
         continue
       const at: Point = [s.stop.lat, s.stop.lng]
       // A stop can sit outside this map after the destination changes.
-      if (world.contains(at)) points.push(at)
+      // One far away would shrink the rest to a dot.
+      if (world.contains(at) && near(p.centre, at)) points.push(at)
       const html = document.createElement('span')
       const name = document.createElement('b')
       name.textContent = s.stop.title
@@ -179,7 +216,13 @@ export function DayMap(p: Props) {
       if (!points.length) {
         m.setView(
           p.centre ?? world.getCenter(),
-          p.centre && closest < 6 ? closest : m.getMinZoom(),
+          !p.centre
+            ? m.getMinZoom()
+            : p.live
+              ? 12.6
+              : closest < 6
+                ? closest
+                : m.getMinZoom(),
           { animate: false },
         )
         return
@@ -250,12 +293,22 @@ export function DayMap(p: Props) {
     pins.current.forEach((el, id) =>
       el.classList.toggle('chosen', id === p.selected),
     )
+    // Its panel opens on the right. Slide the stop out from underneath.
+    const m = map.current!
+    const stop = shown.find((s) => s.type === 'stop' && s.stop.id === p.selected)
+    if (p.narrow || stop?.type !== 'stop' || stop.stop.lat === null || stop.stop.lng === null)
+      return
+    const at: Point = [stop.stop.lat, stop.stop.lng]
+    const edge = m.getSize().x - 400
+    const { x } = m.latLngToContainerPoint(at)
+    if (world.contains(at) && near(p.centre, at) && x > edge)
+      m.panBy([Math.round(x - edge + 40), 0])
   }, [p.selected, signature, p.whole])
 
   return (
     <div
       ref={box}
-      className="map"
+      className={p.live ? 'map live' : 'map'}
       aria-label="Map of the day"
     />
   )
