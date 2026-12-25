@@ -13,6 +13,7 @@ import {
   timeThere,
   type Destination,
 } from './destinations'
+import { Notice, type Saving } from './saving'
 import { PosterSky, sky } from './sky'
 
 const DAY = 86400000
@@ -71,10 +72,12 @@ function Poster({
 
 export function Trips({
   trips,
+  saving,
   open,
   create,
 }: {
   trips: Trip[]
+  saving: Saving
   open: (t: Trip) => void
   create: () => void
 }) {
@@ -117,9 +120,7 @@ export function Trips({
           </button>
         </li>
       </ul>
-      <p className="note">
-        Preview. Changes aren’t saved. <a href="./">Current planner</a>
-      </p>
+      <Notice className="note" saving={saving} />
     </main>
   )
 }

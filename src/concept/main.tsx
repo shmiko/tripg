@@ -14,8 +14,7 @@ import {
 } from 'lucide-react'
 import '@fontsource-variable/jost'
 import '@fontsource-variable/sofia-sans-condensed'
-import { singapore } from '../demo'
-import { loadTrips } from '../storage'
+import { loadTrips, type Workspace } from '../storage'
 import { searchCities } from '../places'
 import type { Point } from '../routes'
 import { dates, directions, formatDate, ordered } from '../helpers'
@@ -23,6 +22,7 @@ import { dayTitle } from '../Schedule'
 import type { Activity, Place, Trip } from '../types'
 import { DayMap, dusk, gold } from './DayMap'
 import { cityOf, findCity, sheetsFor } from './destinations'
+import { Notice, useSavedTrips, type Saving } from './saving'
 import { NewTrip, Trips, today } from './Trips'
 import { Scene } from './scenes'
 import { Skyline, height, sky, strip } from './sky'
@@ -62,10 +62,12 @@ function Planner({
   initial,
   keep,
   home,
+  saving,
 }: {
   initial: Trip
   keep: (t: Trip) => void
   home: () => void
+  saving: Saving
 }) {
   const [trip, setTrip] = useState(initial)
   useEffect(() => keep(trip), [trip])
@@ -105,6 +107,7 @@ function Planner({
   const [adding, setAdding] = useState(false)
   const [said, setSaid] = useState('')
   const narrow = useMedia('(max-width: 760px)')
+  const low = useMedia('(min-width: 761px) and (max-height: 780px)')
   const scroller = useRef<HTMLDivElement>(null)
   const days = dates(trip)
 
@@ -164,12 +167,19 @@ function Planner({
 
   function insert(place: Place, start: number, stay = place.duration) {
     const id = crypto.randomUUID()
+    // The server accepts exactly these fields.
     const a: Activity = {
-      ...place,
       id,
       date: days[active],
       time: hhmm(start),
       duration: stay,
+      title: place.title,
+      location: place.location,
+      lat: place.lat,
+      lng: place.lng,
+      notes: place.notes,
+      image: place.image,
+      kind: place.kind,
     }
     commit(
       { ...trip, activities: [...trip.activities, a] },
@@ -466,7 +476,7 @@ function Planner({
           choose={choose}
         />
         <header>
-          <Skyline city={city?.slug} t={shade} narrow={narrow} rise={whole ? 142 : 226} />
+          <Skyline short={low} city={city?.slug} t={shade} narrow={narrow} rise={whole ? 142 : 226} />
           <button className="back" onClick={home}>
             <ChevronLeft /> {trip.title}
           </button>
@@ -491,9 +501,7 @@ function Planner({
             </>
           )}
         </header>
-        <p className="preview">
-          Preview. Changes aren’t saved. <a href="./">Current planner</a>
-        </p>
+        <Notice className="preview" saving={saving} />
         {stop && (
           <aside aria-label={stop.title}>
             <div className={'plate kind-' + stop.kind}>
@@ -900,8 +908,8 @@ function AddPlace({
   )
 }
 
-function App({ initial }: { initial: Trip[] }) {
-  const [trips, setTrips] = useState(initial)
+function App({ workspace }: { workspace: Workspace }) {
+  const { trips, add, keep, saving } = useSavedTrips(workspace)
   const [route, setRoute] = useState(location.hash.slice(1))
   useEffect(() => {
     const change = () => {
@@ -921,9 +929,8 @@ function App({ initial }: { initial: Trip[] }) {
         key={trip.id}
         initial={trip}
         home={() => go('trips')}
-        keep={(next) =>
-          setTrips((all) => all.map((t) => (t.id === next.id ? next : t)))
-        }
+        keep={keep}
+        saving={saving}
       />
     )
   if (route === 'new')
@@ -931,7 +938,7 @@ function App({ initial }: { initial: Trip[] }) {
       <NewTrip
         back={() => go('trips')}
         save={(t) => {
-          setTrips((all) => [...all, t])
+          add(t)
           go('trip/' + t.id)
         }}
       />
@@ -939,15 +946,27 @@ function App({ initial }: { initial: Trip[] }) {
   return (
     <Trips
       trips={trips}
+      saving={saving}
       open={(t) => go('trip/' + t.id)}
       create={() => go('new')}
     />
   )
 }
 
-// The preview reads the visitor's own trips and never writes them back.
 const root = createRoot(document.getElementById('root')!)
 loadTrips()
-  .then((w) => w.trips)
-  .catch(() => [singapore])
-  .then((trips) => root.render(<App initial={trips} />))
+  .then((workspace) => root.render(<App workspace={workspace} />))
+  // Never stand in a sample here: saving it could hide the real trips.
+  .catch(() =>
+    root.render(
+      <main className="trips">
+        <div className="top">
+          <h1>We couldn’t load your trips</h1>
+          <button className="add" onClick={() => location.reload()}>
+            Try again
+          </button>
+        </div>
+        <p>Nothing has been changed. Check your connection, then try again.</p>
+      </main>,
+    ),
+  )

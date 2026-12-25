@@ -25,8 +25,8 @@ export async function saveTrips(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ trips, revision, scope }),
   })
-  if (!res.ok)
-    throw new Error(
+  if (!res.ok) {
+    const error = new Error(
       res.status === 409
         ? 'Your session or trips changed in another tab. Reload before saving.'
         : res.status === 401
@@ -35,5 +35,7 @@ export async function saveTrips(
             ? 'Your collection is too large to save. The preview limit is 2 MB.'
             : 'Could not save your changes. Review your details or try again.',
     )
+    throw Object.assign(error, { status: res.status })
+  }
   return (await res.json()).revision
 }
