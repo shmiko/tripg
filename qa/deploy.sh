@@ -20,7 +20,21 @@ commit() {
   git -C "$repo" -c user.name=Test -c user.email=test@example.invalid commit -qm "$1"
   git -C "$repo" rev-parse HEAD
 }
-deploy() { bash "$app/deploy.sh" "$@"; }
+# Model the older Git that cron can select on shared hosting. Keep modern
+# Git for creating the fixture and exercise the real clone below.
+mkdir "$sandbox/cron"
+export REAL_GIT=$(command -v git)
+cat > "$sandbox/cron/git" <<'SH'
+#!/bin/bash
+for arg in "$@"; do
+  case "$arg" in
+    -C|--no-tags) echo "Unsupported Git option $arg" >&2; exit 129 ;;
+  esac
+done
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$sandbox/cron/git"
+deploy() { PATH="$sandbox/cron:$PATH" bash "$app/deploy.sh" "$@"; }
 selected() { cut -d' ' -f1 "$state/current"; }
 
 # Route only the HTTPS wake-up to a new local worker. The request still

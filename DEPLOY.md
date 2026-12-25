@@ -15,14 +15,16 @@ Start after the deployment PR is merged. Back up the existing private app folder
 
 ### Terminal check
 
+These examples set both certificate variables explicitly for the tripg host. The updated root script also detects this CA bundle when present. Cron starts a fresh shell and does not inherit exports from Terminal. On other hosts, use the verified local CA bundle path or omit the variables if the system trust store already works. Keep TLS verification enabled.
+
 ```bash
-/bin/bash "$HOME/tripg/deploy.sh" check
+GIT_SSL_CAINFO=/etc/pki/tls/certs/ca-bundle.crt CURL_CA_BUNDLE=/etc/pki/tls/certs/ca-bundle.crt /bin/bash "$HOME/tripg/deploy.sh" check
 ```
 
 ### Temporary check without Terminal
 
 ```bash
-/bin/bash "$HOME/tripg/deploy.sh" check >> "$HOME/tripg-deploy.log" 2>&1
+GIT_SSL_CAINFO=/etc/pki/tls/certs/ca-bundle.crt CURL_CA_BUNDLE=/etc/pki/tls/certs/ca-bundle.crt /bin/bash "$HOME/tripg/deploy.sh" check >> "$HOME/tripg-deploy.log" 2>&1
 ```
 
 ### Permanent cron job
@@ -30,7 +32,7 @@ Start after the deployment PR is merged. Back up the existing private app folder
 Use minute `*/5` and `*` in the other four fields. Enter only this line in **Command**.
 
 ```bash
-/bin/bash "$HOME/tripg/deploy.sh" update >> "$HOME/tripg-deploy.log" 2>&1
+GIT_SSL_CAINFO=/etc/pki/tls/certs/ca-bundle.crt CURL_CA_BUNDLE=/etc/pki/tls/certs/ca-bundle.crt /bin/bash "$HOME/tripg/deploy.sh" update >> "$HOME/tripg-deploy.log" 2>&1
 ```
 
 The script auto-detects one CloudLinux Node environment under `$HOME/nodevenv/<application-root>/<version>/bin`. If multiple versions exist or the wrong version appears in the check, prepend the matching bin directory to PATH in both commands. For example, for Node 24 use `PATH="$HOME/nodevenv/tripg/24/bin:$PATH" /bin/bash "$HOME/tripg/deploy.sh" check`. Prefer Node 24 or supported 22.13+ in 22.x. Node 20.20.2 is for private testing only.
@@ -43,6 +45,37 @@ The host needs Git, Bash, npm, Node, flock, timeout, OpenSSL, curl, local loopba
 - Cron locks out overlapping runs. For a new main commit it downloads a separate copy into `.calmapit-deploy/`, installs locked runtime dependencies with lifecycle scripts disabled, checks the homepage and entry assets, and rechecks main. It never runs npm in the original application directory.
 - The launcher reads an atomically replaced pointer. Cron requests a Passenger restart and calls the HTTPS health URL. The selected worker must handle this specific request and confirm the database is healthy via a private file. Basic authentication remains active. A stale response or login prompt alone cannot succeed.
 - A preparation error leaves the current release selected and retries on the next check. A failed activation restores the old pointer, requests another restart and blocks that failed commit until a new commit or a manual retry. An interruption mid-switch restores the saved pointer on the next run. Verify recovery on the site because Passenger restart behavior depends on the host.
+
+## Updating an older cPanel deployment script
+
+If the log shows Git clone usage or an unknown option such as `--no-tags`, cron may have an older Git than Terminal. The updater lives outside the releases and cannot replace itself.
+
+1. After merging, download the repository root [deploy.sh](https://github.com/shmiko/tripg/blob/main/deploy.sh) with **Download raw file**. The file under `qa/` is for tests.
+2. In File Manager, upload as `deploy.sh.new` next to the working `app.js`. The first comment should start with “Install next to passenger.js”.
+3. In Terminal, run the following from your cPanel home. The check uses a temporary checkout and leaves the active release selected. The last command replaces the updater only after the check succeeds.
+
+```bash
+cd "$HOME/tripg" &&
+  /bin/bash -n deploy.sh.new &&
+  /bin/bash deploy.sh.new check &&
+  cp -p deploy.sh deploy.sh.backup &&
+  mv -f deploy.sh.new deploy.sh
+```
+
+Leave `passenger.js`, `app.js`, the database and the existing cron schedule in place. Watch for a fresh **Preparing** line followed by **Healthy** on the next scheduled run.
+
+## When a merge is missing from the planner
+
+Allow a full cron interval plus installation time. Check these in Terminal before restarting or retrying.
+
+```bash
+/bin/bash "$HOME/tripg/deploy.sh" status
+tail -n 15 "$HOME/tripg-deploy.log"
+```
+
+- Compare **Selected** to the latest commit on [main](https://github.com/shmiko/tripg/commits/main/). If it is older, check for **Paused**, **Failed**, certificate errors or a missing cron job. Check the Git and curl CA settings even if manual deployment succeeded. An unchanged revision normally produces no log output.
+- Open [the frontend build check](https://tripg.calmapit.com/health?build=1) with your staging login. Compare **build** with the ID at the bottom of **Account** in the planner. This is the hash from the JavaScript filename in `dist/index.html`, separate from the Git commit. An older server returns only the status. A null build means the entry script could not be identified.
+- If the IDs differ, save any edits and hard-refresh the planner. If the selected commit is correct but the worker still serves the previous build, restart the Node app in cPanel and check again. An open tab keeps running its loaded JavaScript until refreshed.
 
 ## Recovery
 

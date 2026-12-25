@@ -9,6 +9,9 @@ import {
 } from 'lucide-react'
 import './account.css'
 
+// Identify the running bundle even if the server has changed since page load.
+const build = new URL(import.meta.url).pathname.match(/\/assets\/index-([\w-]+)\.js$/)?.[1]
+
 type Mode = 'register' | 'login' | 'password' | 'profile'
 type Action = Exclude<Mode, 'profile'> | 'logout'
 
@@ -260,6 +263,7 @@ export function Account({
           </fieldset>
         </form>
       )}
+      {build && <small className="account-build">CALMAPIT · Build {build}</small>}
     </div>
   )
 }

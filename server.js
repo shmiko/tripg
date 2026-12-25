@@ -1,4 +1,4 @@
-const { createReadStream, readdirSync } = require('node:fs');
+const { createReadStream, readdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { openStore, diagnostic } = require('./storage');
 const { ApiError, browser, readTrips, saveTrips, authenticate } = require('./auth');
@@ -31,6 +31,16 @@ function staticFiles(dist) {
   }
   if (files.has('/index.html')) files.set('/', files.get('/index.html'));
   return files;
+}
+
+// Resolve the script actually referenced by the homepage. A deployment
+// directory can still contain assets from an earlier build.
+function frontendBuild(files) {
+  const index = files.get('/');
+  if (!index) return null;
+  const html = readFileSync(index.path, 'utf8');
+  const id = html.match(/<script\b[^>]*\bsrc=["'](?:\.\/|\/)?assets\/index-([\w-]+)\.js["']/)?.[1];
+  return id && files.has('/assets/index-' + id + '.js') ? id : null;
 }
 
 function validDate(value) {
@@ -137,6 +147,7 @@ async function api(req, res, store, action) {
 
 function createHandler(store, dist = join(__dirname, 'dist')) {
   const files = staticFiles(dist);
+  const build = frontendBuild(files);
   return function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -158,7 +169,8 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
       return fail(res, 405, 'Method not allowed');
     }
     if (path === '/health') {
-      return store.health().then(() => json(res, 200, { status: 'ok' })).catch(error => {
+      const includeBuild = new URLSearchParams(req.url.split('?')[1]).get('build') === '1';
+      return store.health().then(() => json(res, 200, includeBuild ? { status: 'ok', build } : { status: 'ok' })).catch(error => {
         console.error('Database check failed.', diagnostic(error));
         fail(res, 503, 'Database unavailable');
       });

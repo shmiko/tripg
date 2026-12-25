@@ -43,6 +43,10 @@ def menu(page, name):
         return
     dialog = page.get_by_role('dialog')
     expect(dialog).to_be_visible()
+    if name == 'Account':
+        build = page.request.get(URL + '/health?build=1').json()['build']
+        assert build
+        expect(dialog.get_by_text(f'CALMAPIT · Build {build}', exact=True)).to_be_visible()
     return dialog
 
 
