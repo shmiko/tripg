@@ -16,7 +16,8 @@ window.palettes = {
 window.styleFor = (p, detail, mask) => {
   const src = { source: 'o' }
   const cls = (...c) => ['match', ['get', 'class'], c, true, false]
-  const w = (a, b) => (detail ? b : a)
+  // Detail runs from 0 for the wide sheet to 1 for the closest one.
+  const w = (a, b) => a + (b - a) * detail
   const sources = { o: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } }
   const water = {
     ...src, id: 'water', type: 'fill', 'source-layer': 'water',
@@ -66,10 +67,10 @@ window.styleFor = (p, detail, mask) => {
         { ...src, id: 'b-shade', type: 'fill', 'source-layer': 'building',
           paint: { 'fill-color': p.glow ? '#131a45' : '#bccbc6', 'fill-translate': [2, 3] } },
         { ...src, id: 'b', type: 'fill', 'source-layer': 'building', paint: { 'fill-color': p.building } },
-        road('path', ['path'], p.minor, 1.2, { 'line-dasharray': [1, 2], 'line-opacity': 0.8 }),
+        road('path', ['path'], p.minor, 1.2 * detail, { 'line-dasharray': [1, 2], 'line-opacity': 0.8 }),
       ] : []),
       road('rail', ['rail', 'transit'], p.rail, w(0.6, 1.4), { 'line-opacity': 0.7 }),
-      ...(detail ? [road('minor', ['minor', 'service'], p.minor, 2.4, { 'line-opacity': p.glow ? 0.65 : 1 })] : []),
+      ...(detail ? [road('minor', ['minor', 'service'], p.minor, 2.4 * detail, { 'line-opacity': p.glow ? 0.65 : 1 })] : []),
       ...(p.glow ? [
         road('mid-glow', middle, '#ff9d5c', w(3, 12), { 'line-blur': w(3, 12), 'line-opacity': 0.4 }),
         road('maj-glow', major, '#ff9440', w(8, 26), { 'line-blur': w(8, 26), 'line-opacity': 0.6 }),

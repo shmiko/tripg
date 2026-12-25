@@ -1,5 +1,5 @@
 // Draws the day and night poster maps from OpenFreeMap vector tiles.
-// Usage: node tools/map/render.mjs <folder with maplibre-gl and playwright-core> [only]
+// Usage: node tools/map/render.mjs <folder with maplibre-gl and playwright-core> [sheet,sheet]
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -14,6 +14,12 @@ const sheets = {
   wide: { w: 2920, h: 1924, box: [103.52, 1.105, 104.15, 1.52], band: 6 },
   city: { w: 3650, h: 3833, box: [103.796, 1.223, 103.896, 1.328], band: 26 },
 }
+for (const c of JSON.parse(readFileSync(join(root, 'src/concept/destinations.json'), 'utf8')))
+  if (c.slug !== 'singapore') sheets[c.slug] = { w: 1800, h: 1200, box: c.box, band: 9, detail: 0.5, quality: 0.78 }
+// Backs any destination that has no sheet of its own.
+sheets.world = { w: 2560, h: 1363, box: [-180, -58, 180, 76], band: 7, detail: 0, quality: 0.8 }
+sheets.wide.detail = 0
+sheets.city.detail = 1
 const jost = join(root, 'node_modules/@fontsource-variable/jost/files/jost-latin-wght-normal.woff2')
 const files = {
   '/style.js': [join(import.meta.dirname, 'style.js'), 'text/javascript'],
@@ -28,15 +34,15 @@ const server = createServer((q, r) => {
 }).listen(0, '127.0.0.1')
 await new Promise((ok) => server.once('listening', ok))
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
-const only = process.argv[3]
-await Promise.all(
-  Object.entries(sheets).filter(([n]) => !only || only === n).map(async ([name, sheet]) => {
+const only = process.argv[3]?.split(',')
+const queue = Object.entries(sheets).filter(([n]) => !only || only.includes(n))
+const draw = async ([name, sheet]) => {
     const tab = await browser.newPage()
     tab.on('console', (m) => m.type() === 'error' && console.log(name, m.text()))
     await tab.goto(`http://127.0.0.1:${server.address().port}/`)
     await tab.waitForFunction(() => window.maplibregl)
     await tab.evaluate(() => document.fonts.load('500 20px Jost'))
-    const images = await tab.evaluate(async ({ w, h, box, band, detail }) => {
+    const images = await tab.evaluate(async ({ w, h, box, band, detail, quality = 0.86 }) => {
       const el = document.getElementById('m')
       el.style.cssText = `width:${w}px;height:${h}px`
       const shoot = async (style) => {
@@ -86,7 +92,7 @@ await Promise.all(
           }
         }
         g.putImageData(img, 0, 0)
-        const blob = await c.convertToBlob({ type: 'image/webp', quality: 0.86 })
+        const blob = await c.convertToBlob({ type: 'image/webp', quality })
         result[mood] = await new Promise((ok) => {
           const r = new FileReader()
           r.onload = () => ok(r.result.split(',')[1])
@@ -94,7 +100,8 @@ await Promise.all(
         })
       }
       return result
-    }, { ...sheet, detail: name === 'city' })
+    }, sheet)
+    await tab.close()
     console.log(name, images.bounds.map((n) => n.toFixed(4)).join(' '))
     for (const mood of ['day', 'night']) {
       const file = join(out, `${name}-${mood}.webp`)
@@ -102,7 +109,9 @@ await Promise.all(
       writeFileSync(file, data)
       console.log(name, mood, Math.round(data.length / 1024) + ' KB')
     }
-  }),
-)
+}
+await Promise.all([1, 2, 3].map(async () => {
+  while (queue.length) await draw(queue.shift())
+}))
 await browser.close()
 server.close()

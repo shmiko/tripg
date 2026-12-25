@@ -1,0 +1,392 @@
+[
+ {
+  "name": "Sydney, Australia",
+  "slug": "sydney",
+  "zone": "Australia/Sydney",
+  "centre": [
+   -33.84616,
+   151.2465
+  ],
+  "box": [
+   151.11545,
+   -33.91869,
+   151.37755,
+   -33.77357
+  ]
+ },
+ {
+  "name": "Melbourne, Australia",
+  "slug": "melbourne",
+  "zone": "Australia/Melbourne",
+  "centre": [
+   -37.819,
+   144.9701
+  ],
+  "box": [
+   144.9201,
+   -37.84533,
+   145.0201,
+   -37.79266
+  ]
+ },
+ {
+  "name": "Canberra, Australia",
+  "slug": "canberra",
+  "zone": "Australia/Sydney",
+  "centre": [
+   -35.28905,
+   149.14005
+  ],
+  "box": [
+   149.08374,
+   -35.31969,
+   149.19636,
+   -35.25841
+  ]
+ },
+ {
+  "name": "Brisbane, Australia",
+  "slug": "brisbane",
+  "zone": "Australia/Brisbane",
+  "centre": [
+   -27.49841,
+   152.99745
+  ],
+  "box": [
+   152.90248,
+   -27.55455,
+   153.09242,
+   -27.44223
+  ]
+ },
+ {
+  "name": "Perth, Australia",
+  "slug": "perth",
+  "zone": "Australia/Perth",
+  "centre": [
+   -32.00272,
+   115.80475
+  ],
+  "box": [
+   115.65277,
+   -32.0886,
+   115.95673,
+   -31.91676
+  ]
+ },
+ {
+  "name": "Gold Coast, Australia",
+  "slug": "gold-coast",
+  "zone": "Australia/Brisbane",
+  "centre": [
+   -28.06897,
+   153.459
+  ],
+  "box": [
+   153.27799,
+   -28.1754,
+   153.64001,
+   -27.96244
+  ]
+ },
+ {
+  "name": "Auckland, New Zealand",
+  "slug": "auckland",
+  "zone": "Pacific/Auckland",
+  "centre": [
+   -36.86275,
+   174.77005
+  ],
+  "box": [
+   174.72005,
+   -36.88942,
+   174.82005,
+   -36.83608
+  ]
+ },
+ {
+  "name": "Wellington, New Zealand",
+  "slug": "wellington",
+  "zone": "Pacific/Auckland",
+  "centre": [
+   -41.2875,
+   174.7789
+  ],
+  "box": [
+   174.7289,
+   -41.31254,
+   174.8289,
+   -41.26245
+  ]
+ },
+ {
+  "name": "Christchurch, New Zealand",
+  "slug": "christchurch",
+  "zone": "Pacific/Auckland",
+  "centre": [
+   -43.53205,
+   172.62775
+  ],
+  "box": [
+   172.57775,
+   -43.55621,
+   172.67775,
+   -43.50788
+  ]
+ },
+ {
+  "name": "Queenstown, New Zealand",
+  "slug": "queenstown",
+  "zone": "Pacific/Auckland",
+  "centre": [
+   -45.03245,
+   168.65785
+  ],
+  "box": [
+   168.60785,
+   -45.056,
+   168.70785,
+   -45.00889
+  ]
+ },
+ {
+  "name": "Rotorua, New Zealand",
+  "slug": "rotorua",
+  "zone": "Pacific/Auckland",
+  "centre": [
+   -38.1637,
+   176.2512
+  ],
+  "box": [
+   176.2012,
+   -38.1899,
+   176.3012,
+   -38.13749
+  ]
+ },
+ {
+  "name": "Ubud, Bali, Indonesia",
+  "slug": "ubud",
+  "zone": "Asia/Makassar",
+  "centre": [
+   -8.47475,
+   115.2669
+  ],
+  "box": [
+   115.16123,
+   -8.54443,
+   115.37257,
+   -8.40507
+  ]
+ },
+ {
+  "name": "Uluwatu, Bali, Indonesia",
+  "slug": "uluwatu",
+  "zone": "Asia/Makassar",
+  "centre": [
+   -8.8291,
+   115.0849
+  ],
+  "box": [
+   115.0349,
+   -8.86204,
+   115.1349,
+   -8.79616
+  ]
+ },
+ {
+  "name": "Tabanan, Bali, Indonesia",
+  "slug": "tabanan",
+  "zone": "Asia/Makassar",
+  "centre": [
+   -8.6212,
+   115.0868
+  ],
+  "box": [
+   115.0368,
+   -8.65416,
+   115.1368,
+   -8.58824
+  ]
+ },
+ {
+  "name": "Jimbaran, Bali, Indonesia",
+  "slug": "jimbaran",
+  "zone": "Asia/Makassar",
+  "centre": [
+   -8.7807,
+   115.166
+  ],
+  "box": [
+   115.116,
+   -8.81364,
+   115.216,
+   -8.74776
+  ]
+ },
+ {
+  "name": "Tokyo, Japan",
+  "slug": "tokyo",
+  "zone": "Asia/Tokyo",
+  "centre": [
+   35.68715,
+   139.755
+  ],
+  "box": [
+   139.66588,
+   35.63888,
+   139.84412,
+   35.7354
+  ]
+ },
+ {
+  "name": "Kyoto, Japan",
+  "slug": "kyoto",
+  "zone": "Asia/Tokyo",
+  "centre": [
+   34.99205,
+   135.72815
+  ],
+  "box": [
+   135.63719,
+   34.94236,
+   135.81911,
+   35.04172
+  ]
+ },
+ {
+  "name": "Osaka, Japan",
+  "slug": "osaka",
+  "zone": "Asia/Tokyo",
+  "centre": [
+   34.678,
+   135.51375
+  ],
+  "box": [
+   135.46375,
+   34.65058,
+   135.56375,
+   34.70541
+  ]
+ },
+ {
+  "name": "Nara, Japan",
+  "slug": "nara",
+  "zone": "Asia/Tokyo",
+  "centre": [
+   34.689,
+   135.8398
+  ],
+  "box": [
+   135.7898,
+   34.66159,
+   135.8898,
+   34.7164
+  ]
+ },
+ {
+  "name": "Singapore",
+  "slug": "singapore",
+  "zone": "Asia/Singapore",
+  "centre": [
+   1.33375,
+   103.9025
+  ],
+  "box": [
+   103.76482,
+   1.24199,
+   104.04018,
+   1.42551
+  ]
+ },
+ {
+  "name": "Paris, France",
+  "slug": "paris",
+  "zone": "Europe/Paris",
+  "centre": [
+   48.86985,
+   2.3284
+  ],
+  "box": [
+   2.26692,
+   48.84289,
+   2.38988,
+   48.89681
+  ]
+ },
+ {
+  "name": "London, United Kingdom",
+  "slug": "london",
+  "zone": "Europe/London",
+  "centre": [
+   51.51005,
+   -0.1012
+  ],
+  "box": [
+   -0.1512,
+   51.4893,
+   -0.0512,
+   51.53079
+  ]
+ },
+ {
+  "name": "Rome, Italy",
+  "slug": "rome",
+  "zone": "Europe/Rome",
+  "centre": [
+   41.89555,
+   12.4822
+  ],
+  "box": [
+   12.4322,
+   41.87073,
+   12.5322,
+   41.92036
+  ]
+ },
+ {
+  "name": "New York, United States",
+  "slug": "new-york",
+  "zone": "America/New_York",
+  "centre": [
+   40.73432,
+   -74.00385
+  ],
+  "box": [
+   -74.1467,
+   40.66212,
+   -73.861,
+   40.80644
+  ]
+ },
+ {
+  "name": "Barcelona, Spain",
+  "slug": "barcelona",
+  "zone": "Europe/Madrid",
+  "centre": [
+   41.3981,
+   2.16355
+  ],
+  "box": [
+   2.11108,
+   41.37186,
+   2.21602,
+   41.42434
+  ]
+ },
+ {
+  "name": "Bangkok, Thailand",
+  "slug": "bangkok",
+  "zone": "Asia/Bangkok",
+  "centre": [
+   13.7716,
+   100.5196
+  ],
+  "box": [
+   100.45066,
+   13.72696,
+   100.58854,
+   13.81624
+  ]
+ }
+]
