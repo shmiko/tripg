@@ -1289,6 +1289,14 @@ aside > .keep {
   max-height: min(430px, 46dvh);
   overflow: auto;
 }
+.finder .source {
+  padding: 8px 0 6px;
+  font-size: 15px;
+  color: var(--soft);
+}
+.finder .source:empty {
+  display: none;
+}
 .finder .tabs button {
   height: 36px;
   padding: 0 14px;

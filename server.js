@@ -150,6 +150,8 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Content-Security-Policy', [
       "default-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+      // Place search. Everything else comes from this server.
+      "connect-src 'self' https://photon.komoot.io",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://tile.openstreetmap.org"
     ].join('; '));
