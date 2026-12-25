@@ -33,6 +33,7 @@ import { DayMap, dusk, gold } from './DayMap'
 import { cityOf, findCity, sheetsFor } from './destinations'
 import { Notice, useSavedTrips, type Saving } from './saving'
 import { AccountPage } from './Account'
+import { CalendarExport } from './Calendar'
 import { Checklist, Keep, StopEditor } from './Panels'
 import { TripPage, Trips, today } from './Trips'
 import { Scene } from './scenes'
@@ -77,6 +78,7 @@ function Planner({
   editing,
   edit,
   done,
+  duplicate,
 }: {
   initial: Trip
   keep: (t: Trip) => void
@@ -86,6 +88,7 @@ function Planner({
   edit: () => void
   /** Leaves the details page, with the trip if it was saved. */
   done: (next?: Trip) => void
+  duplicate: () => void
 }) {
   const [trip, setTrip] = useState(initial)
   useEffect(() => keep(trip), [trip])
@@ -514,6 +517,7 @@ function Planner({
       <TripPage
         trip={trip}
         back={() => done()}
+        duplicate={duplicate}
         save={(next) => {
           if (JSON.stringify(next) !== JSON.stringify(trip)) {
             commit(next, 'Trip details saved.')
@@ -662,6 +666,7 @@ function Planner({
                 }}
               />
             </label>
+            <CalendarExport key={'calendar' + stop.id} trip={trip} stop={stop} />
             <div className="foot">
               <a href={directions(stop)} target="_blank" rel="noreferrer">
                 Get directions
@@ -1122,8 +1127,26 @@ function App({ workspace }: { workspace: Workspace }) {
     go('trip/' + t.id + '/details')
   }
   const trip = trips.find(
-    (t) => route === 'trip/' + t.id || route === 'trip/' + t.id + '/details',
+    (t) =>
+      route === 'trip/' + t.id ||
+      route === 'trip/' + t.id + '/details' ||
+      route === 'trip/' + t.id + '/copy',
   )
+  const start = (t: Trip) => {
+    const problem = add(t)
+    if (!problem) go('trip/' + t.id)
+    return problem
+  }
+  if (trip && route.endsWith('/copy'))
+    return (
+      <TripPage
+        key={route}
+        trip={trip}
+        copy
+        back={() => go('trip/' + trip.id + '/details')}
+        save={start}
+      />
+    )
   if (trip)
     return (
       <Planner
@@ -1134,6 +1157,7 @@ function App({ workspace }: { workspace: Workspace }) {
         saving={saving}
         editing={route.endsWith('/details')}
         edit={() => edit(trip)}
+        duplicate={() => go('trip/' + trip.id + '/copy')}
         done={(next) => {
           const archived = Boolean(next && next.archived !== trip.archived)
           go(
@@ -1157,10 +1181,7 @@ function App({ workspace }: { workspace: Workspace }) {
     return (
       <TripPage
         back={() => go('trips')}
-        save={(t) => {
-          add(t)
-          go('trip/' + t.id)
-        }}
+        save={start}
       />
     )
   return (
@@ -1172,6 +1193,7 @@ function App({ workspace }: { workspace: Workspace }) {
       restore={(t) => keep({ ...t, archived: false })}
       account={() => go('account')}
       create={() => go('new')}
+      add={start}
     />
   )
 }

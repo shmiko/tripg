@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Minus, PenLine, Plus, Search, UserRound } from 'lucide-react'
-import { dates, range } from '../helpers'
+import { dates, download, range } from '../helpers'
 import { searchCities } from '../places'
+import { importTrip } from '../tripTools'
 import type { Trip } from '../types'
+import { CalendarExport } from './Calendar'
 import { hhmm } from './dayline'
 import { dusk } from './DayMap'
 import {
@@ -78,6 +80,7 @@ export function Trips({
   restore,
   account,
   create,
+  add,
 }: {
   trips: Trip[]
   saving: Saving
@@ -86,7 +89,25 @@ export function Trips({
   restore: (t: Trip) => void
   account: () => void
   create: () => void
+  /** Keeps a trip read from a file. Returns what went wrong, if anything. */
+  add: (t: Trip) => string
 }) {
+  const [problem, setProblem] = useState('')
+  async function read(file?: File) {
+    setProblem('')
+    if (!file) return
+    try {
+      if (file.size > 2 * 1024 * 1024)
+        throw new Error('Choose a file smaller than 2 MB.')
+      setProblem(add(importTrip(JSON.parse(await file.text()))))
+    } catch (e) {
+      setProblem(
+        e instanceof SyntaxError
+          ? 'That isn’t a trip file. Choose one made with “Save a copy”.'
+          : (e as Error).message,
+      )
+    }
+  }
   const now = today()
   const [stored, setStored] = useState(false)
   const archived = trips.filter((t) => t.archived)
@@ -166,6 +187,24 @@ export function Trips({
           )}
         </section>
       )}
+      <div className="import">
+        <label>
+          Import a trip from a file
+          <input
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => {
+              read(e.target.files?.[0])
+              e.target.value = '' // The same file can be chosen again.
+            }}
+          />
+        </label>
+        {problem && (
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        )}
+      </div>
       <Notice className="note" saving={saving} />
     </main>
   )
@@ -180,13 +219,20 @@ const nameFor = (place: string, length: number) =>
 /** One form plans a new trip and edits the details of an existing one. */
 export function TripPage({
   trip,
+  copy = false,
   back,
   save,
+  duplicate,
 }: {
   trip?: Trip
+  /** Start a new trip from this one. */
+  copy?: boolean
   back: () => void
-  save: (t: Trip) => void
+  /** May return a reason why the trip could not be kept. */
+  save: (t: Trip) => string | void
+  duplicate?: () => void
 }) {
+  const [problem, setProblem] = useState('')
   const [query, setQuery] = useState(trip?.destination ?? '')
   const [place, setPlace] = useState(trip?.destination ?? '')
   const [found, setFound] = useState<Option[]>([])
@@ -195,9 +241,11 @@ export function TripPage({
   const [people, setPeople] = useState(trip?.travellers ?? 2)
   // A name we made up keeps following the city and the number of days.
   const [title, setTitle] = useState(
-    !trip || trip.title === nameFor(trip.destination, dates(trip).length)
-      ? ''
-      : trip.title,
+    copy && trip
+      ? trip.title.slice(0, 193) + ' (copy)'
+      : !trip || trip.title === nameFor(trip.destination, dates(trip).length)
+        ? ''
+        : trip.title,
   )
   const [move, setMove] = useState(true)
 
@@ -251,7 +299,7 @@ export function TripPage({
   const stops = trip?.activities ?? []
   const shifted = Boolean(valid && stops.length && start !== trip?.start)
   const shift =
-    shifted && move ? (Date.parse(start) - Date.parse(trip!.start)) / DAY : 0
+    shifted && (move || copy) ? (Date.parse(start) - Date.parse(trip!.start)) / DAY : 0
   const activities = shift
     ? stops.map((a) => ({ ...a, date: later(a.date, shift) }))
     : stops
@@ -286,7 +334,7 @@ export function TripPage({
             return
           }
           if (!valid || outside.length) return
-          save({
+          const next: Trip = {
             ...trip,
             id: trip?.id ?? crypto.randomUUID(),
             title: name,
@@ -295,10 +343,19 @@ export function TripPage({
             end,
             travellers: people,
             activities,
-          })
+          }
+          if (!copy) return setProblem(save(next) || '')
+          try {
+            // Reading it like a file gives the copy its own identity.
+            const fresh = importTrip(next)
+            for (const task of fresh.checklist ?? []) task.done = false
+            setProblem(save(fresh) || '')
+          } catch (e) {
+            setProblem((e as Error).message)
+          }
         }}
       >
-        <h1>{trip ? 'Trip details' : 'Where to next?'}</h1>
+        <h1>{copy ? 'Duplicate trip' : trip ? 'Trip details' : 'Where to next?'}</h1>
         <div className="where">
           <Search />
           <input
@@ -345,6 +402,12 @@ export function TripPage({
             No city by that name. Check the spelling or try the nearest city.
           </p>
         )}
+        {copy && (
+          <p className="hint">
+            {stops.length ? 'Stops keep their day and time. ' : ''}Checklist
+            tasks start unticked, and the original stays as it is.
+          </p>
+        )}
         {trip && pinned && place && cityOf(place) !== cityOf(trip.destination) && (
           <p className="hint">
             Your stops stay in the plan, but their pins won’t show on the{' '}
@@ -365,7 +428,7 @@ export function TripPage({
           <Stepper label="Days" value={length} max={90} set={setLength} />
           <Stepper label="Travellers" value={people} max={99} set={setPeople} />
         </div>
-        {shifted && (
+        {shifted && !copy && (
           <label className="tick">
             <input
               type="checkbox"
@@ -397,17 +460,38 @@ export function TripPage({
           className="add"
           disabled={!place || !valid || outside.length > 0}
         >
-          {trip ? 'Save changes' : 'Create trip'}
+          {copy ? 'Create copy' : trip ? 'Save changes' : 'Create trip'}
         </button>
-        {trip && (
-          <p className="switch">
+        {problem && (
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        )}
+        {trip && !copy && (
+          <div className="extras">
+            <CalendarExport trip={trip} />
+            <button type="button" onClick={duplicate}>
+              Duplicate this trip
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                download(
+                  trip.title + '.json',
+                  JSON.stringify(trip, null, 2),
+                  'application/json',
+                )
+              }
+            >
+              Save a copy to a file
+            </button>
             <button
               type="button"
               onClick={() => save({ ...trip, archived: !trip.archived })}
             >
               {trip.archived ? 'Restore this trip' : 'Archive this trip'}
             </button>
-          </p>
+          </div>
         )}
       </form>
     </main>
