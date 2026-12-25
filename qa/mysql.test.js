@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createServer } = require('node:http');
 const { once } = require('node:events');
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 
 async function checkDatabase() {
   const { CALMAPIT_DB_DRIVER, CALMAPIT_DB_NAME } = process.env;
@@ -30,9 +30,7 @@ async function worker(t) {
   const { openStore } = require('../storage');
   const { createHandler } = require('../server');
   const store = await openStore();
-  const sent = [];
-  const mail = { url: 'https://planner.example/', send: async (to, subject, text) => { sent.push(text); } };
-  const server = createServer(createHandler(store, undefined, mail));
+  const server = createServer(createHandler(store));
   let stopped = false;
   async function stop() {
     if (stopped) return;
@@ -43,7 +41,7 @@ async function worker(t) {
   t.after(stop);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { store, stop, sent, url: 'http://127.0.0.1:' + server.address().port };
+  return { store, stop, url: 'http://127.0.0.1:' + server.address().port };
 }
 
 class Client {
@@ -88,7 +86,6 @@ const trip = {
     image: '', duration: 45, lat: 21.28, lng: -157.83
   }]
 };
-const password = () => randomBytes(20).toString('hex');
 
 test('MySQL/MariaDB planner integration', {
   skip: process.env.CALMAPIT_MYSQL_TEST !== '1' && 'Requires a dedicated empty test database'
@@ -115,81 +112,24 @@ test('MySQL/MariaDB planner integration', {
     }
   });
 
-  await t.test('two registrations can claim a guest only once, with no orphan account', async () => {
-    const guest = new Client();
-    await guest.read(a);
-    await guest.send(a, 'trips', { revision: 0, trips: [trip] }, 200);
-    const clients = [guest, new Client(guest)];
-    const users = ['Claim_A', 'Claim_B'].map(username => ({ username, password: password() }));
-    const results = await Promise.all([a, b].map((server, i) =>
-      clients[i].send(server, 'auth/register', users[i])));
-    assert.deepEqual(results.map(x => x.status).sort(), [200, 409]);
-    const winner = results.findIndex(x => x.status === 200);
-    const loser = clients[1 - winner];
-    assert.deepEqual((await clients[winner].read(b)).trips, [trip]);
-    assert.equal((await loser.read(a)).trips, null);
-    await loser.send(b, 'auth/login', users[1 - winner], 401);
-  });
-
-  await t.test('account and guest data stay separate across password changes and logout', async () => {
-    const account = new Client();
-    const other = new Client();
-    const user = { username: 'Case_User', password: password() };
-    const login = { ...user, username: 'case_user' };
-    await account.read(a);
-    await account.send(a, 'auth/register', user, 200);
-    assert.equal((await account.read(b)).user.username, user.username);
-    await account.send(b, 'trips', { revision: 0, trips: [trip] }, 200);
-
-    await other.read(b);
-    await other.send(b, 'trips', { revision: 0, trips: [] }, 200);
-    await other.send(a, 'auth/register', login, 409);
-    await other.send(b, 'auth/login', login, 200);
-    assert.deepEqual((await other.read(a)).trips, [trip]);
-
-    const next = password();
-    await account.send(a, 'auth/password', { currentPassword: user.password, password: next }, 200);
-    await other.send(b, 'trips', { revision: 1, trips: [] }, 409);
-    assert.deepEqual((await other.read(b)).trips, []);
-    await other.send(b, 'auth/login', login, 401);
-    await other.send(a, 'auth/login', { ...login, password: next }, 200);
-    assert.deepEqual((await other.read(b)).trips, [trip]);
-    const stale = new Client(other);
-    await other.send(b, 'auth/logout', {}, 200);
-    assert.equal((await stale.read(a)).user, null);
-  });
-
-  await t.test('a confirmed email resets a password across workers, once', async () => {
-    const token = async (worker, count) => {
-      for (let i = 0; i < 200 && worker.sent.length < count; i++) await new Promise(r => setTimeout(r, 10));
-      assert.equal(worker.sent.length, count);
-      return /#(?:confirm|reset)\/([\w-]{43})/.exec(worker.sent.at(-1))[1];
-    };
-    const owner = new Client();
-    const user = { username: 'Forgetful', password: password() };
-    await owner.read(a);
-    await owner.send(a, 'auth/register', { ...user, email: 'Me@example.com' }, 200);
-    assert.deepEqual((await owner.read(b)).recovery, { email: null, pending: 'me@example.com' });
-    const lost = new Client();
-    await lost.read(b);
-    await lost.send(b, 'auth/confirm', { token: await token(a, 1) }, 200);
-    assert.deepEqual((await owner.read(a)).recovery, { email: 'me@example.com', pending: null });
-
-    await lost.send(b, 'auth/forgot', { email: 'me@example.com' }, 200);
-    const link = await token(b, 1);
-    const other = new Client();
-    await other.read(a);
-    const next = password();
-    const results = await Promise.all([[lost, a], [other, b]].map(([client, worker]) =>
-      client.send(worker, 'auth/reset', { token: link, password: next })));
-    assert.deepEqual(results.map(r => r.status).sort(), [200, 410]);
-    assert.equal((await owner.read(b)).user, null);
-    const winner = results[0].status === 200 ? lost : other;
-    assert.equal((await winner.read(b)).user.username, 'Forgetful');
-
-    await winner.send(a, 'auth/email', { email: 'new@example.com', currentPassword: next }, 200);
-    await winner.send(b, 'auth/email', { email: '', currentPassword: next }, 200);
-    assert.deepEqual((await winner.read(a)).recovery, { email: null, pending: null });
+  await t.test('trips from a signed-in account reach each browser holding the session', async () => {
+    const token = randomBytes(32).toString('base64url');
+    const digest = createHash('sha256').update(token).digest('hex');
+    await a.store.pool.execute('INSERT INTO calmapit_accounts (owner,username,salt,password_hash) VALUES (?,?,?,?)',
+      ['account:x', 'Someone', randomBytes(16), randomBytes(32)]);
+    await a.store.pool.execute('INSERT INTO calmapit_sessions VALUES (?,?,UNIX_TIMESTAMP()+60)', [digest, 'account:x']);
+    await a.store.transaction(tx => tx.save('account:x', 0, [trip]));
+    for (const worker of [a, b]) {
+      const client = new Client();
+      await client.read(worker);
+      await client.send(worker, 'trips', { revision: 0, trips: [{ ...trip, title: 'Edited here' }] }, 200);
+      client.cookies.set([...client.cookies.keys()][0] + '-auth', token);
+      const { trips } = await client.read(worker);
+      assert.deepEqual(trips.map(t => t.title), [trip.title, 'Edited here']);
+      assert.notEqual(trips[0].id, trips[1].id);
+      assert.equal(client.cookies.size, 1);
+      assert.deepEqual((await client.read(worker)).trips, trips);
+    }
   });
 
   await t.test('a failed transaction rolls back and releases the connection', async () => {
@@ -202,16 +142,9 @@ test('MySQL/MariaDB planner integration', {
     assert.deepEqual(empty, { trips: null, revision: 0 });
   });
 
-  await t.test('throttles span workers and ignore username case', async () => {
-    for (let i = 0; i < 8; i++) assert.equal(await a.store.allowAttempt('remote', 'SlowDown', false), true);
-    assert.equal(await b.store.allowAttempt('remote', 'slowdown', false), false);
-    assert.equal(await b.store.allowAttempt('remote', 'slowdown', true), true);
-  });
-
   await t.test('sessions and collections larger than 64 KiB survive a complete restart', async () => {
     const client = new Client();
     await client.read(a);
-    await client.send(a, 'auth/register', { username: 'Persist', password: password() }, 200);
     await client.read(b);
     const places = Array.from({ length: 12 }, (_, i) => ({
       ...trip.savedPlaces[0], id: 'p' + i, notes: '🌅'.repeat(2000)
@@ -221,7 +154,6 @@ test('MySQL/MariaDB planner integration', {
     await Promise.all([a.stop(), b.stop()]);
     const restarted = await worker(t);
     const state = await client.read(restarted);
-    assert.equal(state.user.username, 'Persist');
     assert.equal(state.revision, 1);
     assert.deepEqual(state.trips, trips);
   });

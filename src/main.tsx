@@ -24,7 +24,6 @@ import {
   Pencil,
   ArrowRight,
   Menu,
-  UserRound,
   Images,
 } from 'lucide-react'
 import { TripMap } from './Map'
@@ -41,7 +40,6 @@ import {
   download,
 } from './helpers'
 import { loadTrips, saveTrips, type Workspace } from './storage'
-import { Account } from './Account'
 import { Dashboard, CopyForm, ImportForm, todayLocal } from './Dashboard'
 import { CalendarActions } from './CalendarActions'
 import { Explore } from './Explore'
@@ -70,7 +68,6 @@ const views = [
 ] as const
 type View = (typeof views)[number][0]
 type Modal =
-  | 'Account'
   | 'Duplicate trip'
   | 'Import trip'
   | 'Explore'
@@ -147,16 +144,11 @@ function lastView(key: string) {
   }
 }
 function Planner({ workspace }: { workspace: Workspace }) {
-  const { trips: initial, user, scope, recovery } = workspace
+  const { trips: initial, scope } = workspace
   const revision = useRef(workspace.revision)
-  // Guest and account collections can both contain the same sample trip.
-  const viewPrefix = user ? 'signed-in-' : ''
   const [home, setHome] = useState(location.hash === '#home')
   const [target, setTarget] = useState<Trip>()
   useEffect(() => {
-    const changed = (e: StorageEvent) => {
-      if (e.key === 'calmapit-session') location.reload()
-    }
     const restored = (e: PageTransitionEvent) => {
       if (e.persisted) location.reload()
     }
@@ -165,11 +157,9 @@ function Planner({ workspace }: { workspace: Workspace }) {
       setModal(null)
       setExpanded(false)
     }
-    window.addEventListener('storage', changed)
     window.addEventListener('pageshow', restored)
     window.addEventListener('hashchange', navigate)
     return () => {
-      window.removeEventListener('storage', changed)
       window.removeEventListener('pageshow', restored)
       window.removeEventListener('hashchange', navigate)
     }
@@ -189,13 +179,13 @@ function Planner({ workspace }: { workspace: Workspace }) {
   const [trips, setTrips] = useState(initial)
   const [trip, setTrip] = useState(
     () =>
-      initial.find((t) => t.id === lastView(viewPrefix + 'trip')) ??
+      initial.find((t) => t.id === lastView('trip')) ??
       initial.find((t) => !t.archived) ??
       initial[0],
   )
   const [date, setDate] = useState(
     () =>
-      dates(trip).find((d) => d === lastView(viewPrefix + 'date')) ||
+      dates(trip).find((d) => d === lastView('date')) ||
       (trip.id === 'singapore' && dates(trip)[3]) ||
       trip.start,
   )
@@ -218,12 +208,12 @@ function Planner({ workspace }: { workspace: Workspace }) {
   const picked = stops.find((a) => a.id === selected)
   useEffect(() => {
     try {
-      localStorage.setItem(viewPrefix + 'trip', trip.id)
-      localStorage.setItem(viewPrefix + 'date', date)
+      localStorage.setItem('trip', trip.id)
+      localStorage.setItem('date', date)
     } catch {
       /* Remembering the current view is optional. */
     }
-  }, [trip, date, viewPrefix])
+  }, [trip, date])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !modal) setExpanded(false)
@@ -468,9 +458,7 @@ function Planner({ workspace }: { workspace: Workspace }) {
     )
   }
   const heading =
-    modal === 'Account'
-      ? 'Your account'
-      : modal === 'Search'
+    modal === 'Search'
         ? 'Search itinerary'
         : modal === 'Explore'
           ? 'Explore'
@@ -505,14 +493,6 @@ function Planner({ workspace }: { workspace: Workspace }) {
                 ? ' (' + trip.savedPlaces.length + ')'
                 : ''}
             </button>
-            <button
-              aria-label="Account"
-              title="Account"
-              onClick={() => open('Account')}
-            >
-              <UserRound />
-              <span className="user-title">{user?.username || 'Account'}</span>
-            </button>
           </div>
         )}
         <div className="art" />
@@ -520,7 +500,6 @@ function Planner({ workspace }: { workspace: Workspace }) {
       {home ? (
         <Dashboard
           trips={trips}
-          user={user}
           busy={busy}
           show={open}
           visit={(t) =>
@@ -687,13 +666,6 @@ function Planner({ workspace }: { workspace: Workspace }) {
                   <Bookmark />
                   Saved places
                 </button>
-                <button
-                  className="menu-account"
-                  onClick={() => open('Account')}
-                >
-                  <UserRound />
-                  Account
-                </button>
                 <div className="actions">
                   <button onClick={() => open('Trip details')}>
                     Trip details
@@ -705,7 +677,6 @@ function Planner({ workspace }: { workspace: Workspace }) {
                 </div>
               </>
             )}
-            {modal === 'Account' && <Account user={user} scope={scope} recovery={Boolean(recovery)} />}
             {modal === 'Duplicate trip' && target && (
               <CopyForm
                 trip={target}
@@ -725,9 +696,8 @@ function Planner({ workspace }: { workspace: Workspace }) {
                   stops
                 </p>
                 <p>
-                  {user
-                    ? 'Saved to your account on this server. Keep a copy of important plans.'
-                    : 'Guest trips are linked to this browser. Create an account to open them on another device, or save a copy before clearing cookies.'}
+                  Your trips are linked to this browser. Save a copy to open one on
+                  another device, or before clearing cookies.
                 </p>
                 <div className="actions">
                   <button onClick={() => open('Edit trip')}>

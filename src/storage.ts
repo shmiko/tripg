@@ -5,9 +5,6 @@ export type Workspace = {
   trips: Trip[]
   revision: number
   scope: string
-  user: { username: string } | null
-  /** Missing when the site can't send email. Empty without an account. */
-  recovery?: { email?: string | null; pending?: string | null }
 }
 export async function loadTrips(): Promise<Workspace> {
   const res = await fetch('./api/trips')

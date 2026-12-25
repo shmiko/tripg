@@ -48,7 +48,7 @@ The host needs Git, Bash, npm, Node, flock, timeout, OpenSSL, curl, local loopba
 
 ## Classic planner
 
-The previous planner stays at `/classic.html`, behind the same staging login. Both designs read and save the same trips and accounts, so you can switch between them at any time. `/concept.html`, the address of the earlier preview, redirects to the homepage.
+The previous planner stays at `/classic.html`, behind the same staging login. Both designs read and save the same trips, so you can switch between them at any time. `/concept.html`, the address of the earlier preview, redirects to the homepage.
 
 ## Upgrading Node
 
@@ -72,7 +72,7 @@ cd "$HOME/tripg" &&
 4. In **Setup Node.js App**, copy the names and values of the environment variables somewhere private. Change **Node.js version** to 24.x and save. Confirm that the variables are still listed and **Application startup file** is still `passenger.js`. Click **Run NPM Install**, which only the original fallback copy needs, then **Restart**.
 5. Open the site and sign in. `status` should now end with **App runs Node 24**, and `deploy.sh check` should print **Node v24** and **Check passed**.
 
-To go back, select 20.x again and restart. Trips and accounts are unaffected either way. The updater follows the version that is running. Leave the old environment in place until a later release has deployed on Node 24.
+To go back, select 20.x again and restart. Trips are unaffected either way. The updater follows the version that is running. Leave the old environment in place until a later release has deployed on Node 24.
 
 ## Updating an older cPanel deployment script
 
@@ -102,7 +102,7 @@ tail -n 15 "$HOME/tripg-deploy.log"
 ```
 
 - Compare **Selected** to the latest commit on [main](https://github.com/shmiko/tripg/commits/main/). If it is older, check for **Paused**, **Failed**, certificate errors or a missing cron job. Check the Git and curl CA settings even if manual deployment succeeded. An unchanged revision normally produces no log output.
-- Open [the frontend build check](https://tripg.calmapit.com/health?build=1) with your staging login. Compare **build** with the ID at the bottom of **Account** in the planner. This is the hash from the JavaScript filename in `dist/index.html`, separate from the Git commit. An older server returns only the status. A null build means the entry script could not be identified.
+- Open [the frontend build check](https://tripg.calmapit.com/health?build=1) with your staging login. Compare **build** with the hash in the `assets/index-….js` filename in `dist/index.html` on main. It is separate from the Git commit. An older server returns only the status. A null build means the entry script could not be identified.
 - If the IDs differ, save any edits and hard-refresh the planner. If the selected commit is correct but the worker still serves the previous build, restart the Node app in cPanel and check again. An open tab keeps running its loaded JavaScript until refreshed.
 
 ## Recovery

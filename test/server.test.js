@@ -51,7 +51,7 @@ async function session() {
   const r = await get();
   const { scope, ...data } = await r.json();
   assert.ok(scope);
-  assert.deepEqual(data, { trips: null, revision: 0, user: null });
+  assert.deepEqual(data, { trips: null, revision: 0 });
   const set = r.headers.get('set-cookie');
   assert.match(set, /HttpOnly; SameSite=Strict/);
   const cookie = set.split(';')[0];
@@ -126,8 +126,8 @@ test('saved trips survive opening a new connection and are scoped to a single co
   assert.deepEqual(await (await put(alice, [trip])).json(), { revision: 1 });
   const bob = await session();
   const state = { trips: [trip], revision: 1 };
-  assert.deepEqual(await (await get(alice)).json(), { ...state, user: null, scope: scopes.get(alice) });
-  assert.deepEqual(await (await get(bob)).json(), { user: null, scope: scopes.get(bob), trips: null, revision: 0 });
+  assert.deepEqual(await (await get(alice)).json(), { ...state, scope: scopes.get(alice) });
+  assert.deepEqual(await (await get(bob)).json(), { scope: scopes.get(bob), trips: null, revision: 0 });
   const another = new TripStore(dbPath);
   try {
     assert.deepEqual(another.read(another.owner(alice.split('=')[1])), state);
@@ -136,7 +136,7 @@ test('saved trips survive opening a new connection and are scoped to a single co
   }
   // Removing all trips is distinct from a first visit.
   assert.equal((await put(alice, [], 1)).status, 200);
-  assert.deepEqual(await (await get(alice)).json(), { user: null, scope: scopes.get(alice), trips: [], revision: 2 });
+  assert.deepEqual(await (await get(alice)).json(), { scope: scopes.get(alice), trips: [], revision: 2 });
 });
 
 test('parallel tabs cannot overwrite a newer revision on first save or update', async () => {
@@ -146,7 +146,7 @@ test('parallel tabs cannot overwrite a newer revision on first save or update', 
     const replies = await Promise.all(choices.map(value => put(cookie, value, revision)));
     assert.deepEqual(replies.map(r => r.status).sort(), [200, 409]);
     const saved = choices[replies.findIndex(r => r.ok)];
-    assert.deepEqual(await (await get(cookie)).json(), { user: null, scope: scopes.get(cookie), trips: saved, revision: revision + 1 });
+    assert.deepEqual(await (await get(cookie)).json(), { scope: scopes.get(cookie), trips: saved, revision: revision + 1 });
   }
 });
 
@@ -159,7 +159,7 @@ test('HTTPS uses a host-only secure cookie and invalid sessions cannot write', a
   assert.equal((await put(invalid, [trip])).status, 401);
   assert.equal((await put(cookie, [trip])).status, 200);
   const fresh = await (await get(invalid)).json();
-  assert.deepEqual(fresh, { user: null, scope: fresh.scope, trips: null, revision: 0 });
+  assert.deepEqual(fresh, { scope: fresh.scope, trips: null, revision: 0 });
 });
 
 test('rejects cross-site access and malformed requests before storage', async () => {
@@ -173,7 +173,7 @@ test('rejects cross-site access and malformed requests before storage', async ()
   assert.equal((await send({})).status, 415);
   assert.equal((await send(json, '{')).status, 400);
   assert.equal((await send(json, 'a'.repeat(2 * 1024 * 1024 + 1))).status, 413);
-  assert.deepEqual(await (await get(cookie)).json(), { user: null, scope: scopes.get(cookie), trips: null, revision: 0 });
+  assert.deepEqual(await (await get(cookie)).json(), { scope: scopes.get(cookie), trips: null, revision: 0 });
 });
 
 test('validates dates, times, IDs, coordinates and limits without advancing revision', async () => {
@@ -227,9 +227,7 @@ test('existing signed guest cookies and saved trips work after the account schem
   legacy.close();
   const upgraded = new TripStore(file);
   try {
-    const identity = upgraded.identity(token, null);
-    assert.equal(identity.user, null);
-    assert.deepEqual(upgraded.read(identity.owner), { trips: [trip], revision: 5 });
+    assert.deepEqual(upgraded.read(upgraded.owner(token)), { trips: [trip], revision: 5 });
   } finally {
     upgraded.close();
   }
@@ -283,4 +281,32 @@ test('a checkout serves the planner and its entry assets without a build step', 
     const response = await fetch(url, { method: 'HEAD' });
     assert.equal(response.status, 200, asset);
   }
+});
+
+test('trips from a signed-in account join the ones in this browser, once', async () => {
+  const cookie = await session();
+  const own = { ...trip, title: 'Edited here' };
+  const other = { ...trip, id: 'other' };
+  assert.equal((await put(cookie, [own, other])).status, 200);
+  const token = 'a'.repeat(43);
+  const digest = require('node:crypto').createHash('sha256').update(token).digest('hex');
+  store.db.prepare('INSERT INTO accounts (owner, username, salt, password_hash) VALUES (?, ?, ?, ?)')
+    .run('account:x', 'Someone', Buffer.alloc(16), Buffer.alloc(32));
+  store.db.prepare('INSERT INTO sessions VALUES (?, ?, unixepoch() + 60)').run(digest, 'account:x');
+  store.save('account:x', 0, [trip, other]);
+  const signedIn = cookie + '; ' + cookie.split('=')[0] + '-auth=' + token;
+
+  const response = await get(signedIn);
+  const { trips } = await response.json();
+  assert.ok(response.headers.getSetCookie().some(value => /-auth=;.*Max-Age=0$/.test(value)));
+  assert.deepEqual(trips.map(t => t.title), [trip.title, trip.title, 'Edited here']);
+  assert.equal(new Set(trips.map(t => t.id)).size, 3);
+  assert.deepEqual((await (await get(cookie)).json()).trips, trips);
+  assert.deepEqual(store.read('account:x').trips, [trip, other]);
+
+  // A second browser receives them too. A made-up session brings nothing.
+  const fresh = await (await get(signedIn.split('; ')[1])).json();
+  assert.deepEqual(fresh.trips, [trip, other]);
+  assert.equal((await (await get(cookie.split('=')[0] + '-auth=' + 'b'.repeat(43))).json()).trips, null);
+  assert.equal((await fetch(base + '/api/auth/login', { method: 'POST' })).status, 404);
 });

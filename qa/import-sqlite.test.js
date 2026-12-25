@@ -47,10 +47,12 @@ test('SQLite migration rolls back, restores accounts and guest cookies, refuses 
   const digest = randomBytes(32).toString('hex');
   const trips = [{ title: '東京 🌻', savedPlaces: [] }];
   try {
-    db.register(owner, 'MigrationTest', salt, hash);
-    db.issueSession(owner, digest, 3600);
-    db.moveGuest(randomBytes(32).toString('base64url'), owner);
-    await db.allowAttempt('test', 'MigrationTest', false);
+    db.db.prepare('INSERT INTO accounts (owner, username, salt, password_hash) VALUES (?, ?, ?, ?)')
+      .run(owner, 'MigrationTest', salt, hash);
+    db.db.prepare('INSERT INTO sessions VALUES (?, ?, unixepoch() + 3600)').run(digest, owner);
+    db.db.prepare('INSERT INTO retired_guests VALUES (?)').run(randomBytes(32).toString('base64url'));
+    db.db.prepare('INSERT INTO auth_limits VALUES (?, 1, unixepoch() + 600)').run('a');
+    db.db.prepare('INSERT INTO auth_limits VALUES (?, 1, unixepoch() + 600)').run('b');
     db.save(guestId, 0, trips);
     db.db.prepare('UPDATE collections SET trips = ?').run('malformed synthetic data');
   } finally {
@@ -87,9 +89,9 @@ test('SQLite migration rolls back, restores accounts and guest cookies, refuses 
   const store = await require('../storage').openStore();
   try {
     await store.transaction(async tx => {
-      assert.equal((await tx.identity(guest, null)).owner, guestId);
+      assert.equal(await tx.owner(guest), guestId);
       assert.deepEqual(await tx.read(guestId), { trips, revision: 2 });
-      assert.equal((await tx.identity(guest, digest)).owner, owner);
+      assert.equal(await tx.session(digest), owner);
     }, false);
   } finally {
     await store.close();

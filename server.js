@@ -1,8 +1,7 @@
 const { createReadStream, readdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { openStore, diagnostic } = require('./storage');
-const { ApiError, browser, readTrips, saveTrips, authenticate } = require('./auth');
-const { openMail } = require('./mail');
+const { ApiError, browser, readTrips, saveTrips } = require('./auth');
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 const MIME = new Map(Object.entries({
@@ -111,21 +110,20 @@ function sameOrigin(req) {
   }
 }
 
-async function api(req, res, store, action, mail) {
+async function api(req, res, store) {
   if (!sameOrigin(req)) return fail(res, 403, 'Cross-origin requests are not allowed');
   const client = browser(req, res);
-  if (req.method === 'GET' || req.method === 'HEAD') return json(res, 200, await readTrips(store, client, mail));
+  if (req.method === 'GET' || req.method === 'HEAD') return json(res, 200, await readTrips(store, client));
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     return fail(res, 415, 'Expected application/json');
   }
-  const limit = action ? 4096 : BODY_LIMIT;
   const chunks = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > limit) {
+    if (size > BODY_LIMIT) {
       req.resume();
-      return fail(res, 413, action ? 'Request exceeds 4 KiB' : 'Trip collection exceeds 2 MiB');
+      return fail(res, 413, 'Trip collection exceeds 2 MiB');
     }
     chunks.push(chunk);
   }
@@ -136,17 +134,13 @@ async function api(req, res, store, action, mail) {
     return fail(res, 400, 'Invalid JSON');
   }
   if (!record(data)) return fail(res, 400, 'Expected an object');
-  if (action) {
-    const result = await authenticate(store, client, action, data, req.socket.remoteAddress, mail);
-    return json(res, 200, result);
-  }
   if (!Number.isSafeInteger(data.revision) || data.revision < 0 || !validList(data.trips, 100, validTrip)) {
     return fail(res, 400, 'Invalid trip collection');
   }
   json(res, 200, await saveTrips(store, client, data));
 }
 
-function createHandler(store, dist = join(__dirname, 'dist'), mail = openMail()) {
+function createHandler(store, dist = join(__dirname, 'dist')) {
   const files = staticFiles(dist);
   const build = frontendBuild(files);
   return function handler(req, res) {
@@ -160,7 +154,6 @@ function createHandler(store, dist = join(__dirname, 'dist'), mail = openMail())
       "img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://tile.openstreetmap.org"
     ].join('; '));
     const path = req.url.split('?', 1)[0];
-    const action = /^\/api\/auth\/(login|register|logout|password|email|confirm|forgot|reset)$/.exec(path)?.[1];
     const collection = path === '/api/trips';
     const file = files.get(path);
     // The new design was previewed here. Browsers carry any #trip link along.
@@ -168,8 +161,8 @@ function createHandler(store, dist = join(__dirname, 'dist'), mail = openMail())
       res.writeHead(302, { Location: './' });
       return res.end();
     }
-    if (!file && !collection && !action && path !== '/health') return fail(res, 404, 'Not found');
-    const allowed = action ? ['POST'] : collection ? ['GET', 'HEAD', 'PUT'] : ['GET', 'HEAD'];
+    if (!file && !collection && path !== '/health') return fail(res, 404, 'Not found');
+    const allowed = collection ? ['GET', 'HEAD', 'PUT'] : ['GET', 'HEAD'];
     if (!allowed.includes(req.method)) {
       res.setHeader('Allow', allowed.join(', '));
       return fail(res, 405, 'Method not allowed');
@@ -181,8 +174,8 @@ function createHandler(store, dist = join(__dirname, 'dist'), mail = openMail())
         fail(res, 503, 'Database unavailable');
       });
     }
-    if (collection || action) {
-      return api(req, res, store, action, mail).catch(error => {
+    if (collection) {
+      return api(req, res, store).catch(error => {
         if (res.headersSent) return res.destroy();
         if (error instanceof ApiError) return fail(res, error.status, error.message);
         console.error('Planner API request failed', error.code);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Minus, PenLine, Plus, Search, UserRound } from 'lucide-react'
+import { ArrowLeft, Minus, PenLine, Plus, Search } from 'lucide-react'
 import { dates, download, range } from '../helpers'
 import { searchCities } from '../places'
 import { importTrip } from '../tripTools'
@@ -78,7 +78,6 @@ export function Trips({
   open,
   edit,
   restore,
-  account,
   create,
   add,
 }: {
@@ -87,7 +86,6 @@ export function Trips({
   open: (t: Trip) => void
   edit: (t: Trip) => void
   restore: (t: Trip) => void
-  account: () => void
   create: () => void
   /** Keeps a trip read from a file. Returns what went wrong, if anything. */
   add: (t: Trip) => string
@@ -126,10 +124,6 @@ export function Trips({
     <main className="trips">
       <div className="top">
         <h1>My trips</h1>
-        <button className="me" onClick={account}>
-          <UserRound />
-          <span>{saving.username ?? 'Sign in'}</span>
-        </button>
         <button className="add" onClick={create}>
           <Plus /> New trip
         </button>

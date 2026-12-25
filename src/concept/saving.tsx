@@ -18,7 +18,6 @@ function noRoom(trips: Trip[], next: Trip) {
 
 export type Saving = {
   status: Status
-  username?: string
   retry: () => void
 }
 
@@ -62,7 +61,7 @@ export function useSavedTrips(workspace: Workspace) {
       setStatus({
         kind: box.stale ? 'stale' : 'failed',
         message: box.stale
-          ? 'Your trips or sign-in changed in another tab, so your latest changes here aren’t saved.'
+          ? 'Your trips changed in another tab, so your latest changes here aren’t saved.'
           : code === 413
             ? 'Not saved. Your trips have reached the 2 MB limit.'
             : code === 400
@@ -107,22 +106,17 @@ export function useSavedTrips(workspace: Workspace) {
       if (document.visibilityState === 'hidden') flush()
     }
     const online = () => flush()
-    const session = (e: StorageEvent) => {
-      if (e.key === 'calmapit-session') location.reload()
-    }
     const restored = (e: PageTransitionEvent) => {
       if (e.persisted) location.reload()
     }
     window.addEventListener('beforeunload', leaving)
     document.addEventListener('visibilitychange', hidden)
     window.addEventListener('online', online)
-    window.addEventListener('storage', session)
     window.addEventListener('pageshow', restored)
     return () => {
       window.removeEventListener('beforeunload', leaving)
       document.removeEventListener('visibilitychange', hidden)
       window.removeEventListener('online', online)
-      window.removeEventListener('storage', session)
       window.removeEventListener('pageshow', restored)
     }
   }, [])
@@ -142,7 +136,6 @@ export function useSavedTrips(workspace: Workspace) {
     },
     saving: {
       status,
-      username: workspace.user?.username,
       retry: () => {
         if (!box.stale) return void flush()
         box.latest = box.stored // Reload without asking about the lost change.
@@ -153,7 +146,7 @@ export function useSavedTrips(workspace: Workspace) {
 }
 
 export function Notice({
-  saving: { status, username, retry },
+  saving: { status, retry },
   className,
 }: {
   saving: Saving
@@ -173,9 +166,7 @@ export function Notice({
         <>
           {status.kind === 'saving'
             ? 'Saving…'
-            : username
-              ? `Saved to ${username}.`
-              : 'Saved in this browser.'}{' '}
+            : 'Saved in this browser.'}{' '}
           <a href="./classic.html">Classic planner</a>
         </>
       )}

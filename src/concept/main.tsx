@@ -33,7 +33,6 @@ import type { Activity, Place, Trip } from '../types'
 import { DayMap, dusk, gold } from './DayMap'
 import { cityOf, findCity, sheetsFor } from './destinations'
 import { Notice, useSavedTrips, type Saving } from './saving'
-import { AccountPage } from './Account'
 import { CalendarExport } from './Calendar'
 import {
   Checklist,
@@ -1195,18 +1194,6 @@ function App({ workspace }: { workspace: Workspace }) {
         }}
       />
     )
-  if (/^(account|forgot)$|^(confirm|reset)\//.test(route))
-    return (
-      <AccountPage
-        key={route}
-        route={route}
-        recovery={workspace.recovery}
-        scope={workspace.scope}
-        saving={saving}
-        trip={trips.find((t) => !t.archived)}
-        back={() => go('trips')}
-      />
-    )
   if (route === 'new')
     return (
       <TripPage
@@ -1221,7 +1208,6 @@ function App({ workspace }: { workspace: Workspace }) {
       open={(t) => go('trip/' + t.id)}
       edit={edit}
       restore={(t) => keep({ ...t, archived: false })}
-      account={() => go('account')}
       create={() => go('new')}
       add={start}
     />
