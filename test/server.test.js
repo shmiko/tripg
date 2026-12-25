@@ -92,6 +92,21 @@ test('only app entry and known static assets are public', async () => {
   }
 });
 
+test('the design preview is served beside the planner', async t => {
+  const app = createServer(createHandler(store));
+  t.after(() => app.close());
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const root = 'http://127.0.0.1:' + app.address().port;
+  const page = await fetch(root + '/concept.html');
+  assert.equal(page.status, 200);
+  const refs = [...(await page.text()).matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)].map(m => m[1]);
+  assert.ok(refs.length >= 2);
+  for (const ref of [...refs, 'images/poster/city-day.webp', 'images/poster/wide-night.webp']) {
+    assert.equal((await fetch(root + '/' + ref, { method: 'HEAD' })).status, 200, ref);
+  }
+});
+
 test('static files, health and trips reject POST requests', async () => {
   for (const path of ['/health', '/', '/api/trips']) {
     const response = await fetch(base + path, { method: 'POST' });

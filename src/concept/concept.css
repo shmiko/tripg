@@ -345,6 +345,18 @@ header .detail {
   height: 104px;
 }
 
+.preview {
+  position: absolute;
+  z-index: 2;
+  left: 20px;
+  bottom: 34px;
+  padding: 3px 13px;
+  font-size: 15px;
+  background: var(--paper);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px #0b123833;
+}
+
 /* Place and idea details */
 aside,
 .finder {
@@ -1229,6 +1241,11 @@ li strong {
     max-height: 66dvh;
     border-radius: 22px 22px 0 0;
     padding-bottom: 26px;
+  }
+  .preview {
+    left: 10px;
+    bottom: 48px;
+    font-size: 14px;
   }
   .plate {
     height: 196px;
