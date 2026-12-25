@@ -46,7 +46,7 @@ read -r active token <<< "$(read_state current original)"
 previous=$(read_state previous none)
 case "${1:-update}" in
   status)
-    log "Selected $active | Previous $previous | Failed $(read_state failed none) | Paused $(read_state paused no)"
+    log "Selected $active | Previous $previous | Failed $(read_state failed none) | Paused $(read_state paused no) | App runs Node $(read_state node unknown)"
     exit 0 ;;
   pause) save paused yes; log 'Paused.'; exit 0 ;;
   rollback)
@@ -65,12 +65,22 @@ case "${1:-update}" in
 esac
 
 # Cron has a minimal PATH. Use the app's CloudLinux environment, never its
-# node_modules symlink. With multiple runtimes, specify the active bin in PATH.
+# node_modules symlink. cPanel keeps the old environment after a version change,
+# so match the version that passenger.js recorded. A PATH set by hand wins.
 bins=("$HOME/nodevenv/${root#"$HOME"/}"/*/bin/node)
 if [[ ${#bins[@]} == 1 && -x "${bins[0]}" ]]; then
   export PATH="$(dirname "${bins[0]}"):$PATH"
 elif [[ ${#bins[@]} -gt 1 && "$PATH" != "$HOME/nodevenv/"* ]]; then
-  fail 'Multiple Node versions. Prepend the active nodevenv bin directory to PATH.'
+  running=$(read_state node unknown)
+  for bin in "${bins[@]}"; do
+    version=$("$bin" -v 2>/dev/null || true)
+    if [[ "${version%%.*}" == "v${running%%.*}" ]]; then
+      export PATH="$(dirname "$bin"):$PATH"
+      running=found
+      break
+    fi
+  done
+  [[ "$running" == found ]] || fail "Several Node versions and none matches the app ($running). Install the current passenger.js, restart the app and open the site once."
 fi
 for tool in node npm git curl openssl timeout; do command -v "$tool" >/dev/null || fail "Missing $tool"; done
 remote() {

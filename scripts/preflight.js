@@ -125,7 +125,7 @@ async function main() {
     throw new Error('Select Node.js 24 or 22.13+ (22.x). Node 20.19+ (20.x) supports MySQL/MariaDB only.');
   }
   console.log('OK  Node.js ' + process.versions.node);
-  if (major === 20) console.warn('Node 20 is end-of-life. Use a supported runtime before public launch.');
+  if (major === 20) console.warn('Node 20 no longer gets security updates. See Upgrading Node in DEPLOY.md.');
   checkPackage();
   const { staging } = require('../staging');
   staging(require('../server').handler);

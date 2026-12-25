@@ -35,7 +35,7 @@ Use minute `*/5` and `*` in the other four fields. Enter only this line in **Com
 GIT_SSL_CAINFO=/etc/pki/tls/certs/ca-bundle.crt CURL_CA_BUNDLE=/etc/pki/tls/certs/ca-bundle.crt /bin/bash "$HOME/tripg/deploy.sh" update >> "$HOME/tripg-deploy.log" 2>&1
 ```
 
-The script auto-detects one CloudLinux Node environment under `$HOME/nodevenv/<application-root>/<version>/bin`. If multiple versions exist or the wrong version appears in the check, prepend the matching bin directory to PATH in both commands. For example, for Node 24 use `PATH="$HOME/nodevenv/tripg/24/bin:$PATH" /bin/bash "$HOME/tripg/deploy.sh" check`. Prefer Node 24 or supported 22.13+ in 22.x. Node 20.20.2 is for private testing only.
+The script finds the CloudLinux Node environment under `$HOME/nodevenv/<application-root>/<version>/bin`. If there are several, it uses the one matching the running app, which `passenger.js` records at each start. To choose one yourself, prepend the matching bin directory to PATH in both commands. For example, for Node 24 use `PATH="$HOME/nodevenv/tripg/24/bin:$PATH" /bin/bash "$HOME/tripg/deploy.sh" check`. Prefer Node 24, or 22.13+ in 22.x.
 
 The host needs Git, Bash, npm, Node, flock, timeout, OpenSSL, curl, local loopback access, outbound HTTPS to GitHub, the npm registry and the subdomain, and Passenger support for `tmp/restart.txt`. If your host disables cron or Passenger file restarts, keep using the [manual procedure](CPANEL.md) until the host enables them. Allow disk space for the original, current, previous and incoming versions. Review and rotate the private log periodically.
 
@@ -49,6 +49,30 @@ The host needs Git, Bash, npm, Node, flock, timeout, OpenSSL, curl, local loopba
 ## Classic planner
 
 The previous planner stays at `/classic.html`, behind the same staging login. Both designs read and save the same trips and accounts, so you can switch between them at any time. `/concept.html`, the address of the earlier preview, redirects to the homepage.
+
+## Upgrading Node
+
+Node 20 stopped getting security updates in April 2026. Node 24 is supported until April 2028. Changing the version in cPanel leaves the old environment on disk, so first install the updater and launcher that can tell them apart. These examples use `tripg` as the application root.
+
+1. Back up the database in cPanel. Wait until `deploy.sh status` shows the release containing this section as **Selected**, with **Failed none**.
+2. In **Terminal**, install both files from that release. The updater is checked before anything is replaced, and the old files are kept with a `.node20` ending.
+
+```bash
+cd "$HOME/tripg" &&
+  release=".calmapit-deploy/releases/$(cut -d' ' -f1 .calmapit-deploy/current)" &&
+  grep -q 'read_state node' "$release/deploy.sh" &&
+  cp -p deploy.sh deploy.sh.node20 && cp -p passenger.js passenger.js.node20 &&
+  cp "$release/deploy.sh" deploy.sh.new && cp "$release/passenger.js" passenger.js.new &&
+  /bin/bash deploy.sh.new check &&
+  mv -f passenger.js.new passenger.js && mv -f deploy.sh.new deploy.sh &&
+  touch tmp/restart.txt && echo Installed
+```
+
+3. Open the site, then run `/bin/bash "$HOME/tripg/deploy.sh" status`. Continue once it ends with **App runs Node 20**. If it says **unknown**, restart the app in cPanel and open the site again.
+4. In **Setup Node.js App**, copy the names and values of the environment variables somewhere private. Change **Node.js version** to 24.x and save. Confirm that the variables are still listed and **Application startup file** is still `passenger.js`. Click **Run NPM Install**, which only the original fallback copy needs, then **Restart**.
+5. Open the site and sign in. `status` should now end with **App runs Node 24**, and `deploy.sh check` should print **Node v24** and **Check passed**.
+
+To go back, select 20.x again and restart. Trips and accounts are unaffected either way. The updater follows the version that is running. Leave the old environment in place until a later release has deployed on Node 24.
 
 ## Updating an older cPanel deployment script
 

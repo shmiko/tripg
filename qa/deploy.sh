@@ -108,6 +108,23 @@ echo "$first $third ${restored#* } $second" > "$state/pending"
 echo "$third invalid" > "$state/current"
 if deploy update; then exit 1; fi
 [[ "$(cat "$state/current")" == "$restored" && ! -f "$state/pending" ]]
+# After a Node upgrade cPanel leaves the old environment beside the new one.
+major=$(node -p 'process.versions.node.split(".")[0]')
+real=$(command -v node)
+for v in 1 "$major"; do mkdir -p "$sandbox/nodevenv/app/$v/bin"; done
+printf '#!/bin/bash\n[[ "$1" == -v ]] && echo v1.2.3 && exit\necho "Wrong Node" >&2\nexit 1\n' > "$sandbox/nodevenv/app/1/bin/node"
+printf '#!/bin/bash\nexec "%s" "$@"\n' "$real" > "$sandbox/nodevenv/app/$major/bin/node"
+chmod +x "$sandbox"/nodevenv/app/*/bin/node
+[[ "$(cat "$state/node")" == "$(node -p process.versions.node)" ]]
+deploy check
+# Without a note from the app, stop instead of guessing.
+mv "$state/node" "$sandbox/node-note"
+if deploy check; then exit 1; fi
+PATH="$sandbox/nodevenv/app/$major/bin:$sandbox/cron:$PATH" bash "$app/deploy.sh" check
+mv "$sandbox/node-note" "$state/node"
+# The other direction, as if the upgrade had been undone.
+echo 1.2.3 > "$state/node"
+if deploy check; then exit 1; fi
 grep -qx 'preserve me' "$app/.htaccess"
 deploy status
 echo 'Deployment rehearsal passed.'
