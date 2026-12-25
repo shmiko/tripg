@@ -1,9 +1,20 @@
+/* Jost draws the long mark beside these vowels instead of above them, as in
+   Sensō-ji and Māori. Borrow them from DM Sans, scaled to match. */
+@font-face {
+  font-family: 'Jost Macrons';
+  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
+  font-weight: 100 1000;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0100-0101, U+0112-0113, U+012A-012B, U+014C-014D, U+016A-016B;
+}
 :root {
   --ink: #17264d;
   --marigold: #ffbe3d;
   --narrow: 'Sofia Sans Condensed Variable', sans-serif;
   font:
-    17px/1.4 'Jost Variable',
+    17px/1.4 'Jost Macrons', 'Jost Variable',
     sans-serif;
 }
 * {
@@ -159,7 +170,7 @@ aside,
 .map .leaflet-control-attribution {
   margin-bottom: 24px;
   padding: 1px 8px;
-  font: 12px/1.5 'Jost Variable', sans-serif;
+  font: 12px/1.5 'Jost Macrons', 'Jost Variable', sans-serif;
   color: var(--soft);
   background: color-mix(in srgb, var(--paper) 82%, transparent);
   border-radius: 6px 0 0 6px;
@@ -188,7 +199,7 @@ aside,
   top: -8px;
   padding: 0 11px;
   white-space: nowrap;
-  font: 550 15px/27px 'Jost Variable', sans-serif;
+  font: 550 15px/27px 'Jost Macrons', 'Jost Variable', sans-serif;
   color: var(--text);
   background: var(--paper);
   border-radius: 14px;
@@ -1152,6 +1163,56 @@ aside .go {
   color: var(--ink) !important;
   background: var(--marigold);
   border-radius: 22px;
+}
+.sides {
+  display: flex;
+  gap: 4px;
+  margin: -6px 40px 10px -14px;
+}
+.sides button {
+  height: 40px;
+  padding: 0 14px;
+  font-size: 19px;
+  color: var(--soft);
+  border-radius: 20px;
+}
+.sides [aria-pressed='true'] {
+  font-weight: 500;
+  color: var(--text);
+  background: var(--wash);
+}
+.memories h3 {
+  margin: 18px 0 8px;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--soft);
+}
+.memories section:first-child h3 {
+  margin-top: 4px;
+}
+.memories button {
+  display: block;
+  width: 100%;
+  padding: 11px 15px 13px;
+  text-align: left;
+  background: color-mix(in oklab, var(--kind) 13%, var(--paper));
+  border-radius: 14px;
+}
+.memories button + button {
+  margin-top: 8px;
+}
+.memories button:hover {
+  background: color-mix(in oklab, var(--kind) 22%, var(--paper));
+}
+.memories strong {
+  display: block;
+  font-weight: 500;
+}
+.memories span {
+  display: block;
+  line-height: 1.38;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .tasks li {
   display: flex;

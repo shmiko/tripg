@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Bookmark, X } from 'lucide-react'
-import { formatDate } from '../helpers'
+import { formatDate, ordered } from '../helpers'
 import type { Point } from '../routes'
 import type { Activity, Task } from '../types'
 
@@ -168,23 +168,88 @@ export function StopEditor({
   )
 }
 
+export type Side = 'tasks' | 'notes'
+
+/** The checklist and the memories share one panel beside the map. */
+export function SidePanel({
+  side,
+  turn,
+  close,
+  children,
+}: {
+  side: Side
+  turn: (side: Side) => void
+  close: () => void
+  children: ReactNode
+}) {
+  return (
+    <aside aria-label={side === 'tasks' ? 'Checklist' : 'Memories'}>
+      <button className="close" aria-label="Close" onClick={close}>
+        <X />
+      </button>
+      <div className="sides">
+        <button aria-pressed={side === 'tasks'} onClick={() => turn('tasks')}>
+          Checklist
+        </button>
+        <button aria-pressed={side === 'notes'} onClick={() => turn('notes')}>
+          Memories
+        </button>
+      </div>
+      {children}
+    </aside>
+  )
+}
+
+/** Every note from the trip, in the order it happened. */
+export function Memories({
+  stops,
+  open,
+}: {
+  stops: Activity[]
+  open: (a: Activity) => void
+}) {
+  const noted = ordered(stops).filter((a) => a.notes.trim())
+  if (!noted.length)
+    return (
+      <p>
+        Notes you write on your stops gather here, so you can read the whole
+        trip back.
+      </p>
+    )
+  return (
+    <div className="memories">
+      {[...new Set(noted.map((a) => a.date))].map((date) => (
+        <section key={date}>
+          <h3>{formatDate(date)}</h3>
+          {noted
+            .filter((a) => a.date === date)
+            .map((a) => (
+              <button
+                key={a.id}
+                className={'kind-' + a.kind}
+                onClick={() => open(a)}
+              >
+                <strong>{a.title}</strong>
+                <span>{a.notes}</span>
+              </button>
+            ))}
+        </section>
+      ))}
+    </div>
+  )
+}
+
 export function Checklist({
   tasks,
   save,
-  close,
 }: {
   tasks: Task[]
   save: (tasks: Task[], message?: string) => void
-  close: () => void
 }) {
   const [title, setTitle] = useState('')
   const left = tasks.filter((x) => !x.done).length
   return (
-    <aside aria-label="Checklist">
-      <button className="close" aria-label="Close" onClick={close}>
-        <X />
-      </button>
-      <h2>Checklist</h2>
+    <>
       <p>
         {!tasks.length
           ? 'Tickets to book, things to pack, anything to do before you go.'
@@ -251,7 +316,7 @@ export function Checklist({
       ) : (
         <p>That’s the most a list can hold. Remove a task to add another.</p>
       )}
-    </aside>
+    </>
   )
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  BookOpen,
   Car,
   ChevronLeft,
   Footprints,
@@ -34,7 +35,14 @@ import { cityOf, findCity, sheetsFor } from './destinations'
 import { Notice, useSavedTrips, type Saving } from './saving'
 import { AccountPage } from './Account'
 import { CalendarExport } from './Calendar'
-import { Checklist, Keep, StopEditor } from './Panels'
+import {
+  Checklist,
+  Keep,
+  Memories,
+  SidePanel,
+  StopEditor,
+  type Side,
+} from './Panels'
 import { TripPage, Trips, today } from './Trips'
 import { Scene } from './scenes'
 import { Skyline, height, sky, strip } from './sky'
@@ -136,7 +144,7 @@ function Planner({
   const [drag, setDrag] = useState<Drag>()
   const [adding, setAdding] = useState(false)
   const [fixing, setFixing] = useState(false)
-  const [listing, setListing] = useState(false)
+  const [listing, setListing] = useState<Side>()
   const [pick, setPick] = useState<(p: Point) => void>()
   const [said, setSaid] = useState('')
   const narrow = useMedia('(max-width: 760px)')
@@ -196,7 +204,13 @@ function Planner({
     setSaid('Change undone.')
   }
   // Only one panel fits beside the map.
-  const list = listing && !stop && !gapAfter
+  const side = stop || gapAfter ? undefined : listing
+  function openSide(next: Side) {
+    setPicked('')
+    setGapAfter('')
+    setAdding(false)
+    setListing(side === next ? undefined : next)
+  }
   const saved = trip.savedPlaces ?? []
   const kept = (p: Place) => saved.some((s) => samePlace(s, p))
   function toggleKept(p: Place) {
@@ -304,7 +318,7 @@ function Planner({
         if (pick) return setPick(undefined)
         if (fixing && stop) return setFixing(false)
         ;(document.activeElement as HTMLElement | null)?.blur()
-        setListing(false)
+        setListing(undefined)
         setPicked('')
         setGapAfter('')
         setAdding(false)
@@ -591,14 +605,23 @@ function Planner({
             <button onClick={() => setPick(undefined)}>Cancel</button>
           </p>
         )}
-        {list && (
-          <Checklist
-            tasks={trip.checklist ?? []}
-            save={(checklist, message = '') =>
-              commit({ ...trip, checklist }, message)
-            }
-            close={() => setListing(false)}
-          />
+        {side && (
+          <SidePanel
+            side={side}
+            turn={setListing}
+            close={() => setListing(undefined)}
+          >
+            {side === 'tasks' ? (
+              <Checklist
+                tasks={trip.checklist ?? []}
+                save={(checklist, message = '') =>
+                  commit({ ...trip, checklist }, message)
+                }
+              />
+            ) : (
+              <Memories stops={trip.activities} open={choose} />
+            )}
+          </SidePanel>
         )}
         {stop && fixing && (
           <aside
@@ -845,17 +868,21 @@ function Planner({
               aria-label={
                 'Checklist' + (undone ? `, ${undone} left to do` : '')
               }
-              aria-pressed={list}
+              aria-pressed={side === 'tasks'}
               title="Checklist"
-              onClick={() => {
-                setPicked('')
-                setGapAfter('')
-                setAdding(false)
-                setListing(!list)
-              }}
+              onClick={() => openSide('tasks')}
             >
               <ListChecks />
               {undone > 0 && <i className="count">{undone}</i>}
+            </button>
+            <button
+              className="round not-phone"
+              aria-label="Memories"
+              aria-pressed={side === 'notes'}
+              title="Memories"
+              onClick={() => openSide('notes')}
+            >
+              <BookOpen />
             </button>
             <button
               className={'round' + (whole ? '' : ' not-phone')}
