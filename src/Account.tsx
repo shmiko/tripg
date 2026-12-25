@@ -59,9 +59,12 @@ function PasswordField({
 export function Account({
   user,
   scope,
+  recovery,
 }: {
   user: { username: string } | null
   scope: string
+  /** The site can send password reset emails. */
+  recovery: boolean
 }) {
   const [mode, setMode] = useState<Mode>(user ? 'profile' : 'register')
   const [busy, setBusy] = useState(false)
@@ -200,10 +203,19 @@ export function Account({
               <div className="account-note">
                 <ShieldAlert aria-hidden="true" />
                 <span>
-                  Use a unique test password for this preview. Password recovery
-                  is unavailable.
+                  {recovery ? (
+                    <>
+                      To be able to reset a forgotten password, add an email in{' '}
+                      <a href="./#account">your account in the new design</a>.
+                    </>
+                  ) : (
+                    'Keep your password somewhere safe. A forgotten password can’t be reset yet.'
+                  )}
                 </span>
               </div>
+            )}
+            {mode === 'login' && recovery && (
+              <a href="./#forgot">Forgot your password?</a>
             )}
             {warning}
             <button className="primary" type="submit">

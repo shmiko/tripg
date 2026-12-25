@@ -30,7 +30,9 @@ async function worker(t) {
   const { openStore } = require('../storage');
   const { createHandler } = require('../server');
   const store = await openStore();
-  const server = createServer(createHandler(store));
+  const sent = [];
+  const mail = { url: 'https://planner.example/', send: async (to, subject, text) => { sent.push(text); } };
+  const server = createServer(createHandler(store, undefined, mail));
   let stopped = false;
   async function stop() {
     if (stopped) return;
@@ -41,7 +43,7 @@ async function worker(t) {
   t.after(stop);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { store, stop, url: 'http://127.0.0.1:' + server.address().port };
+  return { store, stop, sent, url: 'http://127.0.0.1:' + server.address().port };
 }
 
 class Client {
@@ -155,6 +157,39 @@ test('MySQL/MariaDB planner integration', {
     const stale = new Client(other);
     await other.send(b, 'auth/logout', {}, 200);
     assert.equal((await stale.read(a)).user, null);
+  });
+
+  await t.test('a confirmed email resets a password across workers, once', async () => {
+    const token = async (worker, count) => {
+      for (let i = 0; i < 200 && worker.sent.length < count; i++) await new Promise(r => setTimeout(r, 10));
+      assert.equal(worker.sent.length, count);
+      return /#(?:confirm|reset)\/([\w-]{43})/.exec(worker.sent.at(-1))[1];
+    };
+    const owner = new Client();
+    const user = { username: 'Forgetful', password: password() };
+    await owner.read(a);
+    await owner.send(a, 'auth/register', { ...user, email: 'Me@example.com' }, 200);
+    assert.deepEqual((await owner.read(b)).recovery, { email: null, pending: 'me@example.com' });
+    const lost = new Client();
+    await lost.read(b);
+    await lost.send(b, 'auth/confirm', { token: await token(a, 1) }, 200);
+    assert.deepEqual((await owner.read(a)).recovery, { email: 'me@example.com', pending: null });
+
+    await lost.send(b, 'auth/forgot', { email: 'me@example.com' }, 200);
+    const link = await token(b, 1);
+    const other = new Client();
+    await other.read(a);
+    const next = password();
+    const results = await Promise.all([[lost, a], [other, b]].map(([client, worker]) =>
+      client.send(worker, 'auth/reset', { token: link, password: next })));
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 410]);
+    assert.equal((await owner.read(b)).user, null);
+    const winner = results[0].status === 200 ? lost : other;
+    assert.equal((await winner.read(b)).user.username, 'Forgetful');
+
+    await winner.send(a, 'auth/email', { email: 'new@example.com', currentPassword: next }, 200);
+    await winner.send(b, 'auth/email', { email: '', currentPassword: next }, 200);
+    assert.deepEqual((await winner.read(a)).recovery, { email: null, pending: null });
   });
 
   await t.test('a failed transaction rolls back and releases the connection', async () => {

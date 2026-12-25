@@ -11,6 +11,7 @@ out.mkdir(parents=True, exist_ok=True)
 package = json.loads((root / 'package.json').read_text())
 base = 'calmapit-' + package['version']
 server_files = ['app.js', 'auth.js', 'db.js', 'server.js', 'staging.js', 'mysql.js', 'storage.js',
+                'mail.js', 'recovery.js', 'errors.js',
                 'scripts/import-sqlite.js', 'passenger.js', 'deploy.sh', 'DEPLOY.md',
                 'scripts/preflight.js', 'scripts/backup.js', 'CPANEL.md',
                 'MAP-DATA.md', 'THIRD-PARTY.txt']
@@ -33,8 +34,8 @@ if not any(p.startswith('dist/assets/walking-graph-') for p in dist):
 runtime = {k: package[k] for k in ('name', 'version', 'private', 'description', 'main', 'type', 'engines')}
 runtime['scripts'] = {k: package['scripts'][k] for k in ('start', 'preflight', 'backup')}
 runtime['calmapitDefaultDriver'] = 'mysql'
-runtime['dependencies'] = {'mysql2': package['dependencies']['mysql2']}
-# Include the exact mysql2 dependency tree and integrity values, without
+runtime['dependencies'] = {k: package['dependencies'][k] for k in ('mysql2', 'nodemailer')}
+# Include the exact server dependency tree and integrity values, without
 # shipping the Vite development toolchain or platform-specific node_modules.
 lock = json.loads((root / 'package-lock.json').read_text())
 packages = lock['packages']

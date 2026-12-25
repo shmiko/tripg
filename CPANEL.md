@@ -18,7 +18,7 @@ The repository includes the built `dist/` folder. If the Node app is already con
 
 ## 2. Create a database and user
 
-In **Database Wizard**, **MySQL Database Wizard** or **Manage My Databases**, create an empty database and a dedicated user. Generate a random password and save it in your password manager. Add the user to this one database. Give it SELECT, INSERT, UPDATE, DELETE, CREATE and REFERENCES on this database. The app creates six tables with the prefix `calmapit_`. The database needs InnoDB and utf8mb4. MySQL 8.4 and MariaDB 11.8 were tested locally.
+In **Database Wizard**, **MySQL Database Wizard** or **Manage My Databases**, create an empty database and a dedicated user. Generate a random password and save it in your password manager. Add the user to this one database. Give it SELECT, INSERT, UPDATE, DELETE, CREATE and REFERENCES on this database. The app creates eight tables with the prefix `calmapit_`. The database needs InnoDB and utf8mb4. MySQL 8.4 and MariaDB 11.8 were tested locally.
 
 Copy the **full** database and username values shown in cPanel, including any account prefix. Database credentials are separate from your cPanel login, staging password and planner accounts. Enter credentials in the Node app's environment settings only. Keep them out of code, screenshots, GitHub and chat.
 
@@ -50,6 +50,21 @@ Add the following environment variables. On hosts that only show the variables a
 
 Remove any obsolete CALMAPIT_DB file path from this installation. If required by the host, set CALMAPIT_DB_SOCKET to the absolute local Unix socket path. For a remote database use CALMAPIT_DB_TLS=1 and a hostname matching a trusted server certificate. The application does not load .env files.
 
+### Password reset emails (optional)
+
+Without these settings the planner works as before and hides password reset. Create a mailbox for the planner in cPanel's **Email Accounts**, for example no-reply@ your domain, then copy the outgoing server and port from **Connect Devices**. Add these variables beside the others and restart the app.
+
+| Name | Value |
+| --- | --- |
+| CALMAPIT_URL | Full address of the planner, such as https://tripg.calmapit.com |
+| CALMAPIT_SMTP_HOST | Outgoing server from Connect Devices. It must match the server's certificate |
+| CALMAPIT_SMTP_PORT | 465 by default. Other ports must support STARTTLS |
+| CALMAPIT_SMTP_USER | The mailbox's full email address |
+| CALMAPIT_SMTP_PASSWORD | The mailbox's password |
+| CALMAPIT_MAIL_FROM | Only if the sender differs from the mailbox |
+
+The preflight signs in to the mail server without sending anything. To test the whole path, add your own email under **Your account**, open the confirmation link, sign out and choose **Forgot your password?** If nothing arrives, look for "An email could not be sent" or "Password reset is off" in the application log, then check **Email Deliverability** in cPanel for missing SPF or DKIM records.
+
 ## 4. Install, check and restart
 
 1. Click **Create** or **Save**, then **Run NPM Install**. This installs mysql2 and its dependencies. A fresh installation can return 503 until this step completes.
@@ -69,7 +84,7 @@ Remove any obsolete CALMAPIT_DB file path from this installation. If required by
 
 ## Backups, upgrades and migration
 
-For MySQL/MariaDB, take a full database backup through cPanel or phpMyAdmin Export, including all six tables. Protect the backup like a password. Test restoring to a new empty database before upgrades. Keep the previous application directory. Roll back by stopping the app and pointing the matching release at a separate restored database. Restoring a snapshot omits later changes. The npm backup script is only for SQLite.
+For MySQL/MariaDB, take a full database backup through cPanel or phpMyAdmin Export, including all eight tables. Protect the backup like a password. Test restoring to a new empty database before upgrades. Keep the previous application directory. Roll back by stopping the app and pointing the matching release at a separate restored database. Restoring a snapshot omits later changes. The npm backup script is only for SQLite.
 
 A new database starts with the demo trip. To transfer just one plan from another installation, use **Trip details → Save a copy** there and **Home → Import trip** here. Planner accounts and cookies stay on the original installation.
 
@@ -81,4 +96,4 @@ node scripts/import-sqlite.js --app-stopped /absolute/path/to/trips.sqlite
 
 The importer validates the source, creates missing tables, refuses a destination with existing app data and copies all records in one transaction. It preserves the signing key and existing sessions. Use only a trusted, current snapshot. Guest cookies require the same HTTPS hostname. Existing browser cookies do not move across domains. Keep the original database until verification is complete. Do not run two installations against different copies while migrating.
 
-See MAP-DATA.md for map coverage and limitations. This staging version has no forgotten-password recovery or email verification.
+See MAP-DATA.md for map coverage and limitations. Accounts without a confirmed email have no forgotten-password recovery.

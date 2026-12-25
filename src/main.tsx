@@ -147,7 +147,7 @@ function lastView(key: string) {
   }
 }
 function Planner({ workspace }: { workspace: Workspace }) {
-  const { trips: initial, user, scope } = workspace
+  const { trips: initial, user, scope, recovery } = workspace
   const revision = useRef(workspace.revision)
   // Guest and account collections can both contain the same sample trip.
   const viewPrefix = user ? 'signed-in-' : ''
@@ -705,7 +705,7 @@ function Planner({ workspace }: { workspace: Workspace }) {
                 </div>
               </>
             )}
-            {modal === 'Account' && <Account user={user} scope={scope} />}
+            {modal === 'Account' && <Account user={user} scope={scope} recovery={Boolean(recovery)} />}
             {modal === 'Duplicate trip' && target && (
               <CopyForm
                 trip={target}

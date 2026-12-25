@@ -1195,9 +1195,12 @@ function App({ workspace }: { workspace: Workspace }) {
         }}
       />
     )
-  if (route === 'account')
+  if (/^(account|forgot)$|^(confirm|reset)\//.test(route))
     return (
       <AccountPage
+        key={route}
+        route={route}
+        recovery={workspace.recovery}
         scope={workspace.scope}
         saving={saving}
         trip={trips.find((t) => !t.archived)}

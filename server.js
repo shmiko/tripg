@@ -2,6 +2,7 @@ const { createReadStream, readdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { openStore, diagnostic } = require('./storage');
 const { ApiError, browser, readTrips, saveTrips, authenticate } = require('./auth');
+const { openMail } = require('./mail');
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 const MIME = new Map(Object.entries({
@@ -110,10 +111,10 @@ function sameOrigin(req) {
   }
 }
 
-async function api(req, res, store, action) {
+async function api(req, res, store, action, mail) {
   if (!sameOrigin(req)) return fail(res, 403, 'Cross-origin requests are not allowed');
   const client = browser(req, res);
-  if (req.method === 'GET' || req.method === 'HEAD') return json(res, 200, await readTrips(store, client));
+  if (req.method === 'GET' || req.method === 'HEAD') return json(res, 200, await readTrips(store, client, mail));
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     return fail(res, 415, 'Expected application/json');
   }
@@ -136,7 +137,7 @@ async function api(req, res, store, action) {
   }
   if (!record(data)) return fail(res, 400, 'Expected an object');
   if (action) {
-    const result = await authenticate(store, client, action, data, req.socket.remoteAddress);
+    const result = await authenticate(store, client, action, data, req.socket.remoteAddress, mail);
     return json(res, 200, result);
   }
   if (!Number.isSafeInteger(data.revision) || data.revision < 0 || !validList(data.trips, 100, validTrip)) {
@@ -145,7 +146,7 @@ async function api(req, res, store, action) {
   json(res, 200, await saveTrips(store, client, data));
 }
 
-function createHandler(store, dist = join(__dirname, 'dist')) {
+function createHandler(store, dist = join(__dirname, 'dist'), mail = openMail()) {
   const files = staticFiles(dist);
   const build = frontendBuild(files);
   return function handler(req, res) {
@@ -159,7 +160,7 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
       "img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://tile.openstreetmap.org"
     ].join('; '));
     const path = req.url.split('?', 1)[0];
-    const action = /^\/api\/auth\/(login|register|logout|password)$/.exec(path)?.[1];
+    const action = /^\/api\/auth\/(login|register|logout|password|email|confirm|forgot|reset)$/.exec(path)?.[1];
     const collection = path === '/api/trips';
     const file = files.get(path);
     // The new design was previewed here. Browsers carry any #trip link along.
@@ -181,7 +182,7 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
       });
     }
     if (collection || action) {
-      return api(req, res, store, action).catch(error => {
+      return api(req, res, store, action, mail).catch(error => {
         if (res.headersSent) return res.destroy();
         if (error instanceof ApiError) return fail(res, error.status, error.message);
         console.error('Planner API request failed', error.code);
