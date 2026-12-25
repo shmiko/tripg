@@ -17,7 +17,8 @@ let server, base;
 before(async () => {
   mkdirSync(join(dist, 'assets'), { recursive: true });
   mkdirSync(join(dist, 'images'));
-  writeFileSync(join(dist, 'index.html'), '<title>CALMAPIT</title>');
+  writeFileSync(join(dist, 'index.html'), '<title>CALMAPIT</title><script type="module" src="./assets/index-123.js"></script>');
+  writeFileSync(join(dist, 'assets', 'index-000.js'), '/* Previous build */');
   writeFileSync(join(dist, 'assets', 'index-123.js'), 'console.log(1)');
   writeFileSync(join(dist, 'images', 'trip.webp'), 'stub');
   writeFileSync(join(dist, 'server.js'), 'not a public file');
@@ -66,6 +67,15 @@ test('health is uncached, supports HEAD and exposes no settings', async () => {
   const head = await fetch(base + '/health', { method: 'HEAD' });
   assert.equal(head.headers.get('content-length'), String('{"status":"ok"}'.length));
   assert.equal(await head.text(), '');
+});
+
+test('build check follows the homepage entry script even with older bundles present', async () => {
+  const response = await fetch(base + '/health?build=1');
+  assert.deepEqual(await response.json(), { status: 'ok', build: '123' });
+  for (const path of ['/', '/index.html']) {
+    const page = await fetch(base + path);
+    assert.equal(page.headers.get('cache-control'), 'no-store');
+  }
 });
 
 test('only app entry and known static assets are public', async () => {

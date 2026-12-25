@@ -10,6 +10,12 @@ repo=https://github.com/shmiko/tripg.git
 health=https://tripg.calmapit.com/health
 export GIT_TERMINAL_PROMPT=0
 export PATH="$PATH:/usr/local/cpanel/3rdparty/bin"
+# Cron may run a different Git and curl from the interactive Terminal.
+ca_bundle=/etc/pki/tls/certs/ca-bundle.crt
+if [[ -r "$ca_bundle" ]]; then
+  export GIT_SSL_CAINFO="${GIT_SSL_CAINFO:-$ca_bundle}"
+  export CURL_CA_BUNDLE="${CURL_CA_BUNDLE:-$ca_bundle}"
+fi
 log() { echo "$(date -u +%FT%TZ) $*"; }
 fail() { log "$*" >&2; exit 1; }
 save() { printf '%s\n' "$2" > "$state/$1.new"; mv -f "$state/$1.new" "$state/$1"; }
@@ -90,9 +96,12 @@ for dir in "$releases"/*; do
   fi
 done
 trap 'rm -rf -- "$stage"' EXIT
-log "Preparing $target"
-timeout 120 git clone --quiet --single-branch --depth 1 --no-tags --branch main "$repo" "$stage"
-[[ "$(git -C "$stage" rev-parse HEAD)" == "$target" ]] || fail 'main changed during clone. Will retry.'
+log "Preparing $target with $(git --version) at $(command -v git)"
+# Older cPanel Git lacks clone --no-tags and the global -C option. Only
+# main's verified HEAD is used, and the entire Git metadata directory is removed.
+timeout 120 git clone --quiet --single-branch --depth 1 --branch main "$repo" "$stage"
+checked_out=$(cd "$stage" && git rev-parse HEAD)
+[[ "$checked_out" == "$target" ]] || fail 'main changed during clone. Will retry.'
 rm -rf -- "$stage/.git"
 (
   cd "$stage"

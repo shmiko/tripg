@@ -15,6 +15,9 @@
 .account-panel small {
   color: #54675c;
 }
+.account-build {
+  text-align: center;
+}
 .account-secret {
   position: relative;
 }
