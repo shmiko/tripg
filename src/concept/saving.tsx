@@ -7,6 +7,15 @@ type Status =
   // A retry can still work, unless the page is out of date.
   | { kind: 'failed' | 'stale'; message: string }
 
+/** Why another trip would not fit, if it would not. The server has the same limits. */
+function noRoom(trips: Trip[], next: Trip) {
+  if (trips.length >= 100) return 'You already have 100 trips, which is the limit.'
+  const size = new Blob([JSON.stringify([next, ...trips])]).size
+  return size > 2 * 1024 * 1024 - 1024
+    ? 'There isn’t enough room for this trip. All your trips together can take up 2 MB.'
+    : ''
+}
+
 export type Saving = {
   status: Status
   username?: string
@@ -120,7 +129,12 @@ export function useSavedTrips(workspace: Workspace) {
 
   return {
     trips,
-    add: (t: Trip) => update([t, ...box.latest]),
+    /** Returns what went wrong, or an empty string. */
+    add: (t: Trip) => {
+      const problem = noRoom(box.latest, t)
+      if (!problem) update([t, ...box.latest])
+      return problem
+    },
     /** Opening a trip hands it straight back, which is not a change. */
     keep: (t: Trip) => {
       if (box.latest.some((x) => x.id === t.id && x !== t))
