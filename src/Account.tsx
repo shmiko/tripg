@@ -7,13 +7,13 @@ import {
   ShieldAlert,
   UserRound,
 } from 'lucide-react'
+import { authRequest, sessionChanged, type AuthAction } from './session'
 import './account.css'
 
 // Identify the running bundle even if the server has changed since page load.
 const build = new URL(import.meta.url).pathname.match(/\/assets\/index-([\w-]+)\.js$/)?.[1]
 
 type Mode = 'register' | 'login' | 'password' | 'profile'
-type Action = Exclude<Mode, 'profile'> | 'logout'
 
 function PasswordField({
   label,
@@ -56,26 +56,6 @@ function PasswordField({
   )
 }
 
-function sessionChanged(action: Action) {
-  try {
-    for (const key of ['trip', 'date']) {
-      const signed = 'signed-in-' + key
-      if (action === 'register') {
-        const previous = localStorage.getItem(key)
-        if (previous) localStorage.setItem(signed, previous)
-        else localStorage.removeItem(signed)
-        localStorage.removeItem(key)
-      } else if (action === 'login' || action === 'logout') {
-        localStorage.removeItem(signed)
-      }
-    }
-    localStorage.setItem('calmapit-session', crypto.randomUUID())
-  } catch {
-    // The session cookie is enough to refresh this tab when storage is blocked.
-  }
-  window.location.reload()
-}
-
 export function Account({
   user,
   scope,
@@ -103,31 +83,20 @@ export function Account({
     setMode(next)
   }
 
-  async function request(action: Action, fields?: FormData) {
+  async function request(action: AuthAction, fields?: FormData) {
     if (busy) return
     setBusy(true)
     setError('')
-    const payload = { scope, ...Object.fromEntries(fields ?? []) }
-    try {
-      const response = await fetch('./api/auth/' + action, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        redirect: 'error',
-      })
-      if (response.ok) {
-        sessionChanged(action)
-        return
-      }
-      const data = await response.json().catch(() => null)
-      setError(
-        typeof data?.error === 'string' && data.error
-          ? data.error
-          : 'The request failed. Please try again.',
-      )
-    } catch {
-      setError('Unable to reach CALMAPIT. Check your connection and try again.')
+    const problem = await authRequest(
+      action,
+      scope,
+      Object.fromEntries(fields ?? []),
+    )
+    if (!problem) {
+      sessionChanged(action)
+      return
     }
+    setError(problem)
     setBusy(false)
   }
 

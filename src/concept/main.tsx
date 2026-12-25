@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   Footprints,
   Pause,
+  PenLine,
   Play,
   Plus,
   Undo2,
@@ -23,7 +24,8 @@ import type { Activity, Place, Trip } from '../types'
 import { DayMap, dusk, gold } from './DayMap'
 import { cityOf, findCity, sheetsFor } from './destinations'
 import { Notice, useSavedTrips, type Saving } from './saving'
-import { NewTrip, Trips, today } from './Trips'
+import { AccountPage } from './Account'
+import { TripPage, Trips, today } from './Trips'
 import { Scene } from './scenes'
 import { Skyline, height, sky, strip } from './sky'
 import {
@@ -63,33 +65,49 @@ function Planner({
   keep,
   home,
   saving,
+  editing,
+  edit,
+  done,
 }: {
   initial: Trip
   keep: (t: Trip) => void
   home: () => void
   saving: Saving
+  editing: boolean
+  edit: () => void
+  /** Leaves the details page, with the trip if it was saved. */
+  done: (next?: Trip) => void
 }) {
   const [trip, setTrip] = useState(initial)
   useEffect(() => keep(trip), [trip])
   const sheets = useMemo(() => sheetsFor(trip.destination), [trip.destination])
   const city = findCity(trip.destination)
-  const [centre, setCentre] = useState<Point | undefined>(city?.centre)
+  const [found, setFound] = useState<Point>()
+  const centre = city?.centre ?? found
   useEffect(() => {
+    setFound(undefined)
     if (city) return
+    let current = true
     searchCities(cityOf(trip.destination))
       .then(([c]) => {
-        if (c && c.lat !== null && c.lng !== null) setCentre([c.lat, c.lng])
+        if (current && c && c.lat !== null && c.lng !== null)
+          setFound([c.lat, c.lng])
       })
       .catch(() => {
         // The world map still shows without a starting point.
       })
+    return () => {
+      current = false
+    }
   }, [trip.destination])
   const [past, setPast] = useState<Trip[]>([])
-  const [active, setActive] = useState(() =>
+  const [day, setActive] = useState(() =>
     trip.id === 'singapore' && !dates(trip).includes(today())
       ? 3
       : Math.max(0, dates(trip).indexOf(today())),
   )
+  // The trip can get shorter, also through undo.
+  const active = Math.min(day, dates(trip).length - 1)
   const [whole, setWhole] = useState(false)
   const [t, setT] = useState(() => {
     if (trip.id === 'singapore') return 12 * 60 + 20
@@ -235,10 +253,11 @@ function Planner({
     const el = scroller.current
     if (narrow && !whole && el && Math.abs(el.scrollTop - (t - A0) * PX) > 2)
       el.scrollTop = (t - A0) * PX
-  }, [t, narrow, whole])
+  }, [t, narrow, whole, editing])
 
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
+      if (editing) return
       if (e.key === 'Escape') {
         setPicked('')
         setGapAfter('')
@@ -446,6 +465,21 @@ function Planner({
     l.some((s) => (s.type === 'travel' && s.short > 0) || (s.type === 'stop' && s.clash)),
   )
 
+  if (editing)
+    return (
+      <TripPage
+        trip={trip}
+        back={() => done()}
+        save={(next) => {
+          if (JSON.stringify(next) !== JSON.stringify(trip)) {
+            commit(next, 'Trip details saved.')
+            setPicked('')
+            setGapAfter('')
+          }
+          done(next)
+        }}
+      />
+    )
   return (
     <div
       className={
@@ -706,6 +740,17 @@ function Planner({
               <Undo2 />
             </button>
             <button
+              className={'round' + (whole ? '' : ' not-phone')}
+              aria-label="Trip details"
+              title="Trip details"
+              onClick={() => {
+                setPlaying(false)
+                edit()
+              }}
+            >
+              <PenLine />
+            </button>
+            <button
               className="zoom"
               onClick={() => {
                 setPlaying(false)
@@ -911,6 +956,8 @@ function AddPlace({
 function App({ workspace }: { workspace: Workspace }) {
   const { trips, add, keep, saving } = useSavedTrips(workspace)
   const [route, setRoute] = useState(location.hash.slice(1))
+  // The details page returns to wherever it was opened from.
+  const origin = useRef('')
   useEffect(() => {
     const change = () => {
       setRoute(location.hash.slice(1))
@@ -922,7 +969,13 @@ function App({ workspace }: { workspace: Workspace }) {
   const go = (to: string) => {
     location.hash = to
   }
-  const trip = trips.find((t) => route === 'trip/' + t.id)
+  const edit = (t: Trip) => {
+    origin.current = route
+    go('trip/' + t.id + '/details')
+  }
+  const trip = trips.find(
+    (t) => route === 'trip/' + t.id || route === 'trip/' + t.id + '/details',
+  )
   if (trip)
     return (
       <Planner
@@ -931,11 +984,30 @@ function App({ workspace }: { workspace: Workspace }) {
         home={() => go('trips')}
         keep={keep}
         saving={saving}
+        editing={route.endsWith('/details')}
+        edit={() => edit(trip)}
+        done={(next) => {
+          const archived = Boolean(next && next.archived !== trip.archived)
+          go(
+            archived || origin.current === 'trips' || !origin.current
+              ? 'trips'
+              : 'trip/' + trip.id,
+          )
+        }}
+      />
+    )
+  if (route === 'account')
+    return (
+      <AccountPage
+        scope={workspace.scope}
+        saving={saving}
+        trip={trips.find((t) => !t.archived)}
+        back={() => go('trips')}
       />
     )
   if (route === 'new')
     return (
-      <NewTrip
+      <TripPage
         back={() => go('trips')}
         save={(t) => {
           add(t)
@@ -948,6 +1020,9 @@ function App({ workspace }: { workspace: Workspace }) {
       trips={trips}
       saving={saving}
       open={(t) => go('trip/' + t.id)}
+      edit={edit}
+      restore={(t) => keep({ ...t, archived: false })}
+      account={() => go('account')}
       create={() => go('new')}
     />
   )

@@ -122,7 +122,8 @@ export function DayMap(p: Props) {
       if (s.type !== 'stop' || s.stop.lat === null || s.stop.lng === null)
         continue
       const at: Point = [s.stop.lat, s.stop.lng]
-      points.push(at)
+      // A stop can sit outside this map after the destination changes.
+      if (world.contains(at)) points.push(at)
       const html = document.createElement('span')
       const name = document.createElement('b')
       name.textContent = s.stop.title
