@@ -1055,6 +1055,237 @@ li strong {
   overflow-y: auto;
 }
 
+/* Stop editor, checklist and saved places */
+.editor label,
+.editor fieldset {
+  display: block;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+.editor label input,
+.editor select,
+.todo input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin-top: 5px;
+  padding: 0 12px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--paper);
+  border: 1px solid var(--field);
+  border-radius: 10px;
+}
+.app.night .editor input,
+.app.night .editor select {
+  color-scheme: dark;
+}
+.editor .two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.editor legend {
+  padding: 0 0 6px;
+  font-weight: 500;
+}
+.editor fieldset label {
+  display: inline-block;
+  position: relative;
+  margin: 0 6px 6px 0;
+}
+.editor fieldset input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.editor fieldset span {
+  display: block;
+  padding: 6px 14px;
+  font-weight: 400;
+  background: var(--wash);
+  border-radius: 18px;
+}
+.editor fieldset :checked + span {
+  color: #fff;
+  background: var(--kind);
+}
+.editor fieldset :focus-visible + span {
+  outline: 3px solid var(--marigold);
+  outline-offset: 2px;
+}
+.editor .wide {
+  width: 100%;
+  height: 42px;
+  margin-top: 8px;
+  font-weight: 500;
+  background: var(--wash);
+  border-radius: 21px;
+}
+.editor .problem {
+  margin-top: 12px;
+  color: var(--alert);
+  font-weight: 500;
+}
+.editor .foot {
+  position: sticky;
+  bottom: -20px;
+  align-items: center;
+  margin: 14px -22px -20px;
+  padding: 12px 22px;
+  background: var(--paper);
+  border-top: 1px solid var(--hair);
+}
+.editor .foot button,
+.foot .calm {
+  color: inherit;
+}
+aside .go {
+  height: 44px;
+  padding: 0 22px;
+  font-weight: 500;
+  color: var(--ink) !important;
+  background: var(--marigold);
+  border-radius: 22px;
+}
+.tasks li {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--hair);
+}
+.tasks label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  font-weight: 400;
+}
+.tasks input {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  margin: 0;
+  accent-color: #3158b4;
+}
+.tasks span {
+  overflow-wrap: anywhere;
+}
+.tasks :checked + span {
+  color: var(--soft);
+  text-decoration: line-through;
+}
+.tasks li button {
+  width: 40px;
+  min-height: 44px;
+  justify-content: center;
+}
+.todo {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.todo input {
+  min-width: 0;
+}
+.keep {
+  display: grid;
+  place-items: center;
+}
+.keep[aria-pressed='true'] .lucide {
+  fill: var(--marigold);
+}
+aside > .keep {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 56px;
+  width: 36px;
+  height: 36px;
+  background: var(--paper);
+  border-radius: 50%;
+}
+.finder .pair {
+  display: flex;
+}
+.finder .pair > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.finder .pair .keep {
+  display: grid;
+  flex: none;
+  width: 44px;
+}
+.finder ul {
+  max-height: min(430px, 46dvh);
+  overflow: auto;
+}
+.finder .tabs button {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+}
+.finder .tabs [aria-pressed='true'] {
+  font-weight: 500;
+  background: var(--wash);
+}
+.round {
+  position: relative;
+}
+.round[aria-pressed='true'] {
+  background: var(--wash);
+}
+.count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 18px;
+  padding: 0 4px;
+  font: 650 13px/18px var(--narrow);
+  text-align: center;
+  color: var(--ink);
+  background: var(--marigold);
+  border-radius: 9px;
+}
+.pickbar {
+  position: absolute;
+  z-index: 4;
+  bottom: 70px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--marigold);
+  border-radius: 22px;
+}
+.pickbar button {
+  min-height: 30px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.picking .preview {
+  visibility: hidden;
+}
+.picking .map {
+  cursor: crosshair;
+}
+.picking .place-pin {
+  pointer-events: none !important;
+}
+
 /* My trips: a wall of posters under their own skies */
 .trips,
 .new {
@@ -1601,6 +1832,18 @@ li strong {
   .acts .zoom {
     margin-left: auto;
   }
+  .acts {
+    gap: 3px !important;
+  }
+  .acts .add {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .acts .add span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
   .vertical {
     position: relative;
     flex: 1;
@@ -1746,6 +1989,10 @@ li strong {
     max-height: 66dvh;
     border-radius: 22px 22px 0 0;
     padding-bottom: 26px;
+  }
+  .editor .foot {
+    bottom: -26px;
+    margin-bottom: -26px;
   }
   .trips {
     padding-top: 26px;

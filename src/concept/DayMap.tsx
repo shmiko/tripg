@@ -31,6 +31,8 @@ type Props = {
   here: Point | null
   selected: string
   choose: (a: Activity) => void
+  /** When set, the next click on the map answers with its position. */
+  pick?: (p: Point) => void
 }
 export function DayMap(p: Props) {
   const box = useRef<HTMLDivElement>(null)
@@ -110,8 +112,12 @@ export function DayMap(p: Props) {
 
   const shown = p.whole ? p.days.flat() : p.days[p.active]
   const signature = shown
-    .map((s) => (s.type === 'stop' ? s.stop.id + s.stop.lat + s.stop.lng : ''))
-    .join('')
+    .flatMap((s) =>
+      s.type === 'stop'
+        ? [s.stop.id, s.stop.lat, s.stop.lng, s.stop.title, s.stop.kind]
+        : [],
+    )
+    .join('|')
   useEffect(() => {
     const m = map.current!
     const layer = L.layerGroup().addTo(m)
@@ -227,6 +233,19 @@ export function DayMap(p: Props) {
     if (el) el.style.visibility = p.here ? '' : 'hidden'
     if (p.here) sun.current?.setLatLng(p.here)
   }, [p.here?.[0], p.here?.[1]])
+  useEffect(() => {
+    const { pick } = p
+    if (!pick) return
+    const m = map.current!
+    const click = (e: L.LeafletMouseEvent) => {
+      const { lat, lng } = e.latlng.wrap()
+      pick([+lat.toFixed(5), +lng.toFixed(5)])
+    }
+    m.on('click', click)
+    return () => {
+      m.off('click', click)
+    }
+  }, [p.pick])
   useEffect(() => {
     pins.current.forEach((el, id) =>
       el.classList.toggle('chosen', id === p.selected),

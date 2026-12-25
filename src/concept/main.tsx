@@ -4,6 +4,7 @@ import {
   Car,
   ChevronLeft,
   Footprints,
+  ListChecks,
   Pause,
   PenLine,
   Play,
@@ -18,13 +19,21 @@ import '@fontsource-variable/sofia-sans-condensed'
 import { loadTrips, type Workspace } from '../storage'
 import { searchCities } from '../places'
 import type { Point } from '../routes'
-import { dates, directions, formatDate, ordered } from '../helpers'
+import {
+  asPlace,
+  dates,
+  directions,
+  formatDate,
+  ordered,
+  samePlace,
+} from '../helpers'
 import { dayTitle } from '../Schedule'
 import type { Activity, Place, Trip } from '../types'
 import { DayMap, dusk, gold } from './DayMap'
 import { cityOf, findCity, sheetsFor } from './destinations'
 import { Notice, useSavedTrips, type Saving } from './saving'
 import { AccountPage } from './Account'
+import { Checklist, Keep, StopEditor } from './Panels'
 import { TripPage, Trips, today } from './Trips'
 import { Scene } from './scenes'
 import { Skyline, height, sky, strip } from './sky'
@@ -123,6 +132,9 @@ function Planner({
   )
   const [drag, setDrag] = useState<Drag>()
   const [adding, setAdding] = useState(false)
+  const [fixing, setFixing] = useState(false)
+  const [listing, setListing] = useState(false)
+  const [pick, setPick] = useState<(p: Point) => void>()
   const [said, setSaid] = useState('')
   const narrow = useMedia('(max-width: 760px)')
   const low = useMedia('(min-width: 761px) and (max-height: 780px)')
@@ -180,10 +192,35 @@ function Planner({
     setPast(past.slice(0, -1))
     setSaid('Change undone.')
   }
+  // Only one panel fits beside the map.
+  const list = listing && !stop && !gapAfter
+  const saved = trip.savedPlaces ?? []
+  const kept = (p: Place) => saved.some((s) => samePlace(s, p))
+  function toggleKept(p: Place) {
+    if (!kept(p) && saved.length >= 300)
+      return setSaid('You can save up to 300 places per trip.')
+    const { id, title, location, kind, duration, lat, lng, notes, image } = p
+    commit(
+      {
+        ...trip,
+        savedPlaces: kept(p)
+          ? saved.filter((s) => !samePlace(s, p))
+          : [
+              { id, title, location, kind, duration, lat, lng, notes, image },
+              ...saved,
+            ],
+      },
+      kept(p)
+        ? `${title} removed from saved places.`
+        : `${title} saved. Find it under Add.`,
+    )
+  }
   const starting = gapAfter === 'start'
   const fresh = starting ? guide(trip).slice(0, 6) : []
 
   function insert(place: Place, start: number, stay = place.duration) {
+    if (trip.activities.length >= 1000)
+      return setSaid('This trip has reached 1,000 stops.')
     const id = crypto.randomUUID()
     // The server accepts exactly these fields.
     const a: Activity = {
@@ -212,6 +249,7 @@ function Planner({
     const i = days.indexOf(a.date)
     if (i >= 0) setActive(i)
     setGapAfter('')
+    if (a.id !== picked) setFixing(false)
     setPicked(a.id)
     travelTo(mins(a.time))
   }
@@ -259,6 +297,11 @@ function Planner({
     const press = (e: KeyboardEvent) => {
       if (editing) return
       if (e.key === 'Escape') {
+        // Step back one level at a time. Leaving a field first keeps its text.
+        if (pick) return setPick(undefined)
+        if (fixing && stop) return setFixing(false)
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        setListing(false)
         setPicked('')
         setGapAfter('')
         setAdding(false)
@@ -461,6 +504,7 @@ function Planner({
     </button>
   )
   const suggestions = gap ? ideas(trip, gap) : []
+  const undone = (trip.checklist ?? []).filter((x) => !x.done).length
   const tight = lines.map((l) =>
     l.some((s) => (s.type === 'travel' && s.short > 0) || (s.type === 'stop' && s.clash)),
   )
@@ -483,7 +527,7 @@ function Planner({
   return (
     <div
       className={
-        'app' + (whole ? ' whole' : '') + (dusk(shade) > 0.5 ? ' night' : '')
+        'app' + (whole ? ' whole' : '') + (pick ? ' picking' : '') + (dusk(shade) > 0.5 ? ' night' : '')
       }
       style={
         {
@@ -508,6 +552,7 @@ function Planner({
           here={whole ? null : now.point}
           selected={picked}
           choose={choose}
+          pick={pick}
         />
         <header>
           <Skyline short={low} city={city?.slug} t={shade} narrow={narrow} rise={whole ? 142 : 226} />
@@ -536,7 +581,48 @@ function Planner({
           )}
         </header>
         <Notice className="preview" saving={saving} />
-        {stop && (
+        {pick && (
+          <p className="pickbar">
+            Choose the spot on the map.
+            <button onClick={() => setPick(undefined)}>Cancel</button>
+          </p>
+        )}
+        {list && (
+          <Checklist
+            tasks={trip.checklist ?? []}
+            save={(checklist, message = '') =>
+              commit({ ...trip, checklist }, message)
+            }
+            close={() => setListing(false)}
+          />
+        )}
+        {stop && fixing && (
+          <aside
+            aria-label={'Edit ' + stop.title}
+            style={pick ? { display: 'none' } : undefined}
+          >
+            <StopEditor
+              key={stop.id}
+              stop={stop}
+              days={days}
+              hidden={Boolean(pick)}
+              pick={(use) =>
+                setPick(() => (p: Point) => {
+                  use(p)
+                  setPick(undefined)
+                })
+              }
+              cancel={() => setFixing(false)}
+              save={(next) => {
+                setFixing(false)
+                if (JSON.stringify(next) === JSON.stringify(stop)) return
+                change(next, `${next.title} saved.`)
+                choose(next)
+              }}
+            />
+          </aside>
+        )}
+        {stop && !fixing && (
           <aside aria-label={stop.title}>
             <div className={'plate kind-' + stop.kind}>
               <Scene place={stop} />
@@ -548,10 +634,16 @@ function Planner({
             >
               <X />
             </button>
+            <Keep
+              title={stop.title}
+              kept={kept(stop)}
+              toggle={() => toggleKept(asPlace(stop))}
+            />
             <h2>{stop.title}</h2>
             <p>
               {stop.time} to {hhmm(mins(stop.time) + stop.duration)}
               {stop.location && ', ' + stop.location}
+              {stop.lat === null && '. No map pin yet.'}
             </p>
             <div className="nudge">
               <button onClick={() => nudge(stop, -15)}>15 min earlier</button>
@@ -562,6 +654,7 @@ function Planner({
               <textarea
                 key={stop.id}
                 rows={3}
+                maxLength={5000}
                 defaultValue={stop.notes}
                 onBlur={(e) => {
                   if (e.target.value !== stop.notes)
@@ -573,6 +666,9 @@ function Planner({
               <a href={directions(stop)} target="_blank" rel="noreferrer">
                 Get directions
               </a>
+              <button className="calm" onClick={() => setFixing(true)}>
+                Edit
+              </button>
               <button
                 onClick={() => {
                   setPicked('')
@@ -740,6 +836,23 @@ function Planner({
               <Undo2 />
             </button>
             <button
+              className="round"
+              aria-label={
+                'Checklist' + (undone ? `, ${undone} left to do` : '')
+              }
+              aria-pressed={list}
+              title="Checklist"
+              onClick={() => {
+                setPicked('')
+                setGapAfter('')
+                setAdding(false)
+                setListing(!list)
+              }}
+            >
+              <ListChecks />
+              {undone > 0 && <i className="count">{undone}</i>}
+            </button>
+            <button
               className={'round' + (whole ? '' : ' not-phone')}
               aria-label="Trip details"
               title="Trip details"
@@ -764,13 +877,17 @@ function Planner({
             </button>
             <button className="add" onClick={() => setAdding(!adding)}>
               <Plus />
-              Add
+              <span>Add</span>
             </button>
           </div>
         </div>
         {adding && (
           <AddPlace
             choices={guide(trip)}
+            saved={saved}
+            planned={trip.activities}
+            kept={kept}
+            toggle={toggleKept}
             day={formatDate(days[active])}
             close={() => setAdding(false)}
             add={(p) => {
@@ -878,19 +995,29 @@ function Planner({
 
 function AddPlace({
   choices,
+  saved,
+  planned,
+  kept,
+  toggle,
   day,
   add,
   close,
 }: {
   choices: Place[]
+  saved: Place[]
+  planned: Place[]
+  kept: (p: Place) => boolean
+  toggle: (p: Place) => void
   day: string
   add: (p: Place) => void
   close: () => void
 }) {
   const [q, setQ] = useState('')
-  const found = choices
+  const [mine, setMine] = useState(false)
+  const only = mine && saved.length > 0
+  const found = (only ? saved : choices)
     .filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase()))
-    .slice(0, 6)
+    .slice(0, only ? 300 : 6)
   const own = (): Place => ({
     id: '',
     title: q.trim(),
@@ -923,18 +1050,39 @@ function AddPlace({
           <X />
         </button>
       </div>
+      {saved.length > 0 && (
+        <p className="tabs">
+          <button
+            type="button"
+            aria-pressed={!only}
+            onClick={() => setMine(false)}
+          >
+            Ideas
+          </button>
+          <button
+            type="button"
+            aria-pressed={only}
+            onClick={() => setMine(true)}
+          >
+            Saved ({saved.length})
+          </button>
+        </p>
+      )}
       <ul>
         {found.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} className="pair">
             <button type="button" onClick={() => add(p)}>
               <i className={'stamp kind-' + p.kind}>
                 <Scene place={p} />
               </i>
               <span>
                 <strong>{p.title}</strong>
-                Usually {span(p.duration)}
+                {planned.some((a) => samePlace(a, p))
+                  ? 'Already in your trip'
+                  : 'Usually ' + span(p.duration)}
               </span>
             </button>
+            <Keep title={p.title} kept={kept(p)} toggle={() => toggle(p)} />
           </li>
         ))}
         {q.trim() && (

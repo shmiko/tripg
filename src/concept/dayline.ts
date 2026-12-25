@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { directLegs, type Point } from '../routes'
 import { walkRoute } from '../walking'
 import { places } from '../places'
+import { samePlace } from '../helpers'
 import { findCity } from './destinations'
 import type { Activity, Place, Trip } from '../types'
 
@@ -196,9 +197,12 @@ export function locate(list: Segment[], t: number): Position {
 export function guide(trip: Trip): Place[] {
   const used = new Set(trip.activities.map((a) => a.title))
   const name = findCity(trip.destination)?.name
+  const saved = trip.savedPlaces ?? []
   return [
-    ...(trip.savedPlaces ?? []),
-    ...places.filter((p) => p.location === name),
+    ...saved,
+    ...places.filter(
+      (p) => p.location === name && !saved.some((s) => samePlace(s, p)),
+    ),
   ].filter((p) => !used.has(p.title))
 }
 export type Idea = { place: Place; reach: Travel; start: number; stay: number }

@@ -1,4 +1,4 @@
-import type { Activity, Trip } from './types'
+import type { Activity, Place, Trip } from './types'
 
 export const dates = (t: Trip) =>
   Array.from(
@@ -56,4 +56,24 @@ export function download(name: string, data: string, type: string) {
   a.download = name
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+export function asPlace(a: Activity): Place {
+  const { date, time, ...place } = a
+  return place
+}
+export function key(s: string) {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+}
+export function samePlace(a: Place, b: Place) {
+  return (
+    a.id === b.id ||
+    (key(a.title) === key(b.title) &&
+      (a.lat != null && a.lng != null
+        ? a.lat === b.lat && a.lng === b.lng
+        : key(a.location) === key(b.location)))
+  )
 }
