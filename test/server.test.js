@@ -310,3 +310,13 @@ test('trips from a signed-in account join the ones in this browser, once', async
   assert.equal((await (await get(cookie.split('=')[0] + '-auth=' + 'b'.repeat(43))).json()).trips, null);
   assert.equal((await fetch(base + '/api/auth/login', { method: 'POST' })).status, 404);
 });
+
+test('photos chosen by hand are stored, and may load from Wikimedia', async () => {
+  const cookie = await session();
+  const image = 'commons:a/ab/Rome.jpg';
+  assert.equal((await put(cookie, [{ ...trip, image: 5 }])).status, 400);
+  assert.equal((await put(cookie, [{ ...trip, image }])).status, 200);
+  const saved = await get(cookie);
+  assert.equal((await saved.json()).trips[0].image, image);
+  assert.match(saved.headers.get('content-security-policy'), /img-src [^;]*https:\/\/upload\.wikimedia\.org/);
+});

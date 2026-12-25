@@ -1,22 +1,18 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Minus, PenLine, Plus, Search } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Minus, PenLine, Plus, Search } from 'lucide-react'
 import { dates, download, range } from '../helpers'
 import { searchCities } from '../places'
 import { importTrip } from '../tripTools'
 import type { Trip } from '../types'
 import { CalendarExport } from './Calendar'
-import { hhmm } from './dayline'
-import { dusk } from './DayMap'
 import {
   cityOf,
   destinations,
   findCity,
-  skyTime,
-  timeThere,
-  type Destination,
 } from './destinations'
 import { Notice, type Saving } from './saving'
-import { PosterSky, sky } from './sky'
+import { pack, unpack } from './photos'
+import { Credit, PhotoPicker, Shot, useCityPhoto } from './Pictures'
 
 const DAY = 86400000
 export function today() {
@@ -38,37 +34,32 @@ function countdown(t: Trip) {
   return 'Been there'
 }
 
-/** The sky and skyline at a destination right now. */
-export function Poster({
-  city,
-  children,
+function Cover({
+  trip,
+  open,
+  edit,
 }: {
-  city?: Destination
-  children: React.ReactNode
+  trip: Trip
+  open: () => void
+  edit: () => void
 }) {
-  const [now, setNow] = useState(() => timeThere(city))
-  useEffect(() => {
-    setNow(timeThere(city))
-    const timer = setInterval(() => setNow(timeThere(city)), 30000)
-    return () => clearInterval(timer)
-  }, [city])
-  const t = skyTime(now)
-  const air = sky(t)
+  const photo = useCityPhoto(trip.destination, trip.image)
   return (
-    <div
-      className={'poster' + (dusk(t) > 0.5 ? ' night' : '')}
-      style={
-        {
-          '--dusk': dusk(t).toFixed(2),
-          '--top': air.top,
-          '--low': air.low,
-        } as React.CSSProperties
-      }
-    >
-      <PosterSky t={t} city={city?.slug} />
-      <div className="words">{children}</div>
-      {city && <p className="there">{hhmm(now)} there now</p>}
-    </div>
+    <li>
+      <button className="frame" onClick={open}>
+        <Shot photo={photo} />
+        <strong>{trip.title}</strong>
+        <span>{range(trip)}</span>
+      </button>
+      <button
+        className="edit"
+        aria-label={'Edit details of ' + trip.title}
+        title="Trip details"
+        onClick={edit}
+      >
+        <PenLine />
+      </button>
+    </li>
   )
 }
 
@@ -120,46 +111,64 @@ export function Trips({
           : a.start.localeCompare(b.start))
       )
     })
+  const [next, ...rest] = shown
+  const photo = useCityPhoto(next?.destination ?? 'Santorini', next?.image)
   return (
     <main className="trips">
-      <div className="top">
-        <h1>My trips</h1>
-        <button className="add" onClick={create}>
-          <Plus /> New trip
-        </button>
-      </div>
-      <ul className={'wall' + (shown.length < 2 ? ' few' : '')}>
-        {shown.map((t) => (
-          <li key={t.id}>
-            <button className="frame" onClick={() => open(t)}>
-              <Poster city={findCity(t.destination)}>
-                <strong>{countdown(t)}</strong>
-                <h2>{t.title}</h2>
-                <p>{range(t)}</p>
-              </Poster>
-            </button>
-            <button
-              className="edit"
-              aria-label={'Edit details of ' + t.title}
-              title="Trip details"
-              onClick={() => edit(t)}
-            >
-              <PenLine />
-            </button>
-          </li>
-        ))}
-        <li>
-          <button className="blank" onClick={create}>
-            <Plus />
-            Plan somewhere new
+      <section className="hero">
+        <Shot photo={photo} width={1920} className="full" />
+        <div className="top">
+          <span>Calmapit</span>
+          <button className="add" onClick={create}>
+            Plan a trip
           </button>
-        </li>
-      </ul>
+        </div>
+        <div className="front">
+          {next ? (
+            <div className="next">
+              <h1 className={next.title.length > 24 ? 'long' : ''}>{next.title}</h1>
+              <p>
+                {range(next)}. {countdown(next)}.
+              </p>
+              <div>
+                <button className="open" onClick={() => open(next)}>
+                  Open trip
+                </button>
+                <button
+                  className="pill"
+                  aria-label={'Edit details of ' + next.title}
+                  onClick={() => edit(next)}
+                >
+                  <PenLine /> Details
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="next">
+              <h1 className="long">Where to next?</h1>
+              <div>
+                <button className="open" onClick={create}>
+                  Plan a trip
+                </button>
+              </div>
+            </div>
+          )}
+          {rest.length > 0 && (
+            <ul className="wall" aria-label="Your other trips">
+              {rest.map((t) => (
+                <Cover key={t.id} trip={t} open={() => open(t)} edit={() => edit(t)} />
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+      <footer>
+      <Credit photo={photo} />
       {archived.length > 0 && (
         <section className="stored">
           <button aria-expanded={stored} onClick={() => setStored(!stored)}>
             {stored ? 'Hide' : 'Show'} {archived.length} archived{' '}
-            {archived.length === 1 ? 'trip' : 'trips'}
+            {archived.length === 1 ? 'trip' : 'trips'} <ChevronDown />
           </button>
           {stored && (
             <ul>
@@ -200,6 +209,7 @@ export function Trips({
         )}
       </div>
       <Notice className="note" saving={saving} />
+      </footer>
     </main>
   )
 }
@@ -242,6 +252,8 @@ export function TripPage({
         : trip.title,
   )
   const [move, setMove] = useState(true)
+  const [cover, setCover] = useState(unpack(trip?.image))
+  const photo = useCityPhoto(place || 'Santorini', cover && pack(cover))
 
   useEffect(() => {
     const q = query.trim().toLowerCase()
@@ -285,6 +297,7 @@ export function TripPage({
     title.trim() ||
     (place ? nameFor(place, length) : '')
   function pick(option: string) {
+    if (option !== place) setCover('')
     setPlace(option)
     setQuery(option)
     setFound([])
@@ -307,7 +320,8 @@ export function TripPage({
         <ArrowLeft /> {trip ? trip.title : 'My trips'}
       </button>
       <div className="easel">
-        <Poster city={place ? findCity(place) : undefined}>
+        <Shot photo={photo} width={1920} />
+        <div className="words">
           <strong>
             {valid
               ? range({ start, end } as Trip)
@@ -317,7 +331,8 @@ export function TripPage({
           <p>
             {people} {people === 1 ? 'traveller' : 'travellers'}
           </p>
-        </Poster>
+        </div>
+        <Credit photo={photo} />
       </div>
       <form
         onSubmit={(e) => {
@@ -338,6 +353,8 @@ export function TripPage({
             travellers: people,
             activities,
           }
+          if (cover) next.image = pack(cover)
+          else delete next.image
           if (!copy) return setProblem(save(next) || '')
           try {
             // Reading it like a file gives the copy its own identity.
@@ -450,6 +467,9 @@ export function TripPage({
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
+        {place && (
+          <PhotoPicker key={place} words={cityOf(place)} chosen={cover} choose={setCover} />
+        )}
         <button
           className="add"
           disabled={!place || !valid || outside.length > 0}

@@ -34,7 +34,11 @@ In the new design, **Add** searches the built-in guide first, then [OpenStreetMa
 
 ## Maps
 
-Guide cities use printed day and night maps that ship with the app. Everywhere else, and for day trips beyond a printed map, `src/concept/liveMap.ts` draws streets in the browser from [OpenFreeMap](https://openfreemap.org/) with MapLibre, in the same colours. The browser asks OpenFreeMap for the map squares in view and sends nothing else about the trip. Without WebGL or a connection, the world map appears instead. The library loads only when it is needed.
+`src/concept/liveMap.ts` draws street maps in the browser from [OpenFreeMap](https://openfreemap.org/) with MapLibre. The browser asks OpenFreeMap for the map squares in view and sends nothing else about the trip. Without WebGL or a connection, a map that ships with the app appears instead. The library loads only when the map is opened.
+
+### Photographs
+
+Photos load from [Wikimedia Commons](https://commons.wikimedia.org/). Each guide city has a hand-picked one in `src/concept/cityPhotos.json`. For a stop, the browser sends its name, city and position to Wikipedia, and uses the photo from the matching article, then one from something close by, then the city's. Answers are remembered in the browser. **Change photo** searches Commons, or [Openverse](https://openverse.org/) when Commons is busy, and stores the choice with the trip. The photographer and licence are shown with each full-size photo.
 
 ## Managing trips
 

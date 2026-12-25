@@ -22,6 +22,8 @@ export interface Trip {
   archived?: boolean
   checklist?: Task[]
   savedPlaces?: Place[]
+  /** A cover photo chosen by hand. */
+  image?: string
 }
 
 export type Task = { id: string; title: string; done: boolean }
