@@ -32,6 +32,10 @@ The source project keeps SQLite as the default on compatible Node versions. For 
 
 In the new design, **Add** searches the built-in guide first, then [OpenStreetMap](https://www.openstreetmap.org/copyright) through the free [Photon](https://photon.komoot.io/) service. After a pause in typing, the browser sends Photon the words typed and the destination's rough position, and nothing else about the trip. If Photon is unavailable, places can still be added by name. It asks for fair use, so run your own copy before opening the site to many people.
 
+## Maps
+
+Guide cities use printed day and night maps that ship with the app. Everywhere else, and for day trips beyond a printed map, `src/concept/liveMap.ts` draws streets in the browser from [OpenFreeMap](https://openfreemap.org/) with MapLibre, in the same colours. The browser asks OpenFreeMap for the map squares in view and sends nothing else about the trip. Without WebGL or a connection, the world map appears instead. The library loads only when it is needed.
+
 ## Managing trips
 
 - Open **Home** or tap the trip title to see **My trips**. Choose a trip name to bring up its checklist. **Open** returns to its planner. Dates and countdowns use the device's local day.

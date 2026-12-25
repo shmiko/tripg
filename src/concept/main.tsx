@@ -31,7 +31,7 @@ import {
 } from '../helpers'
 import { dayTitle } from '../Schedule'
 import type { Activity, Place, Trip } from '../types'
-import { DayMap, dusk, gold } from './DayMap'
+import { DayMap, dusk, gold, near } from './DayMap'
 import { cityOf, findCity, sheetsFor } from './destinations'
 import { Notice, useSavedTrips, type Saving } from './saving'
 import { CalendarExport } from './Calendar'
@@ -121,6 +121,20 @@ function Planner({
       current = false
     }
   }, [trip.destination])
+  // Printed sheets cover the middle of a guide city. Anywhere else, and any
+  // day trip off the sheet, needs streets drawn for it.
+  const [plain, setPlain] = useState(false)
+  const [west, south, east, north] = sheets[0].box
+  const streets =
+    !plain &&
+    (!city ||
+      trip.activities.some(
+        ({ lat, lng }) =>
+          lat !== null &&
+          lng !== null &&
+          near(city.centre, [lat, lng]) &&
+          (lat < south || lat > north || lng < west || lng > east),
+      ))
   const [past, setPast] = useState<Trip[]>([])
   const [day, setActive] = useState(() =>
     trip.id === 'singapore' && !dates(trip).includes(today())
@@ -561,7 +575,10 @@ function Planner({
     >
       <section className="stage">
         <DayMap
+          key={streets ? 'live' : sheets[0].url}
           sheets={sheets}
+          live={streets}
+          failed={() => setPlain(true)}
           centre={centre}
           days={lines}
           active={active}

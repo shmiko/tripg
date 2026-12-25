@@ -4,7 +4,7 @@ The Singapore overview and city maps in `public/images/atlas*.png` and the walki
 
 The walking graph is a derivative database distributed under the [Open Database Licence 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Its source is the OpenFreeMap planet snapshot `20261122_124456_pt`. When distributing the app or resulting maps, retain the visible credits and licence links. Provide recipients with the machine-readable graph under the same licence. Both ZIPs include the graph in `dist/assets/walking-graph-*.json`. Select **Journey → Walk → Download walking data** on a day with walking estimates. The full project ZIP also includes the original graph and generator.
 
-The day and night poster maps in `public/images/poster` are further renderings of the same OpenFreeMap data, drawn by `tools/map/render.mjs`. The same credits and licence links apply.
+The day and night poster maps in `public/images/poster` are further renderings of the same OpenFreeMap data, drawn by `tools/map/render.mjs`. The same credits and licence links apply. Street maps for other destinations are drawn live from the same service.
 
 ## What the estimates mean
 

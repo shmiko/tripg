@@ -158,6 +158,13 @@ aside,
     #4fb0bb
   );
 }
+.map.live {
+  background: color-mix(
+    in srgb,
+    #1d2557 calc(var(--dusk) * 100%),
+    #f1f5ec
+  );
+}
 .map .leaflet-gold-pane {
   mix-blend-mode: multiply;
   opacity: calc(var(--gold) * 0.5);
