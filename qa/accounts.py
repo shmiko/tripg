@@ -44,9 +44,8 @@ def menu(page, name):
     dialog = page.get_by_role('dialog')
     expect(dialog).to_be_visible()
     if name == 'Account':
-        build = page.request.get(URL + '/health?build=1').json()['build']
-        assert build
-        expect(dialog.get_by_text(f'CALMAPIT · Build {build}', exact=True)).to_be_visible()
+        # /health reports the homepage build. The classic planner has its own.
+        expect(dialog.get_by_text('CALMAPIT · Build ')).to_be_visible()
     return dialog
 
 
@@ -70,7 +69,7 @@ def open_planner(browser, errors, mobile=False):
     page.on('response', lambda r: errors.append(f'{r.status} {r.url}') if r.status >= 400 else None)
     page.route('**/*', lambda route:
                route.continue_() if route.request.url.startswith(URL + '/') else route.abort())
-    page.goto(URL, wait_until='domcontentloaded')
+    page.goto(URL + '/classic.html', wait_until='domcontentloaded')
     expect(page.locator('h1')).to_have_text('Singapore Adventure')
     check_width(page)
     return page

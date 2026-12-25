@@ -187,7 +187,7 @@ def run(browser, url, mobile):
     page.on('response', lambda r: errors.append(f'{r.status} {r.url}') if r.status >= 400 else None)
     print('Mobile' if mobile else 'Desktop')
     try:
-        page.goto(url, wait_until='domcontentloaded')
+        page.goto(url + '/classic.html', wait_until='domcontentloaded')
         expect(page.locator('h1')).to_have_text('Singapore Adventure')
         journey(page)
         calendar(page)

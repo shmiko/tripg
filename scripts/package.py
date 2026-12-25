@@ -14,7 +14,7 @@ server_files = ['app.js', 'auth.js', 'db.js', 'server.js', 'staging.js', 'mysql.
                 'scripts/import-sqlite.js', 'passenger.js', 'deploy.sh', 'DEPLOY.md',
                 'scripts/preflight.js', 'scripts/backup.js', 'CPANEL.md',
                 'MAP-DATA.md', 'THIRD-PARTY.txt']
-source_files = ['index.html', 'package.json', 'package-lock.json', 'README.md',
+source_files = ['index.html', 'classic.html', 'package.json', 'package-lock.json', 'README.md',
                 'tsconfig.json', 'vite.config.mjs', '.gitignore', 'scripts/package.py',
                 'tools/walking/build.py', 'qa/accounts.py', 'qa/explore.py', 'qa/planner.py',
                 'qa/deploy.sh', 'qa/mysql.test.js', 'qa/import-sqlite.test.js']
@@ -22,9 +22,11 @@ def matches(*patterns):
     return sorted({p.relative_to(root).as_posix() for pattern in patterns for p in root.glob(pattern)
                    if p.is_file() and not p.is_symlink() and not p.name.startswith('.')})
 
-dist = ['dist/index.html'] + matches('dist/assets/*.js', 'dist/assets/*.css', 'dist/assets/*.woff*',
-                                    'dist/assets/walking-graph-*.json', 'dist/images/*.svg', 'dist/images/*.png')
+dist = ['dist/index.html', 'dist/classic.html'] + matches('dist/assets/*.js', 'dist/assets/*.css', 'dist/assets/*.woff*',
+                                    'dist/assets/walking-graph-*.json', 'dist/images/*.svg', 'dist/images/*.png',
+                                    'dist/images/poster/*.webp')
 source_files += matches('src/*.ts', 'src/*.tsx', 'src/*.css', 'src/*.json',
+                        'src/concept/*', 'tools/map/*', 'public/images/poster/*.webp',
                         'test/*.test.js', 'test/*.test.mjs', 'public/images/*.png', 'public/images/*.svg')
 if not any(p.startswith('dist/assets/walking-graph-') for p in dist):
     sys.exit('Run npm run build before packaging.')

@@ -17,7 +17,7 @@ function staticFiles(dist) {
     for (const entry of readdirSync(join(dist, prefix), { withFileTypes: true })) {
       const name = entry.name;
       if (name.startsWith('.')) continue;
-      if (!prefix && !['index.html', 'concept.html', 'favicon.svg', 'assets', 'images'].includes(name)) continue;
+      if (!prefix && !['index.html', 'classic.html', 'favicon.svg', 'assets', 'images'].includes(name)) continue;
       const path = prefix + '/' + name;
       if (entry.isDirectory()) visit(path);
       const type = MIME.get(name.split('.').pop().toLowerCase());
@@ -162,6 +162,11 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
     const action = /^\/api\/auth\/(login|register|logout|password)$/.exec(path)?.[1];
     const collection = path === '/api/trips';
     const file = files.get(path);
+    // The new design was previewed here. Browsers carry any #trip link along.
+    if (path === '/concept.html' && ['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(302, { Location: './' });
+      return res.end();
+    }
     if (!file && !collection && !action && path !== '/health') return fail(res, 404, 'Not found');
     const allowed = action ? ['POST'] : collection ? ['GET', 'HEAD', 'PUT'] : ['GET', 'HEAD'];
     if (!allowed.includes(req.method)) {

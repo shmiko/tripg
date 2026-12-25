@@ -92,19 +92,25 @@ test('only app entry and known static assets are public', async () => {
   }
 });
 
-test('the design preview is served beside the planner', async t => {
+test('the classic planner is served beside the new design', async t => {
   const app = createServer(createHandler(store));
   t.after(() => app.close());
   app.listen(0, '127.0.0.1');
   await once(app, 'listening');
   const root = 'http://127.0.0.1:' + app.address().port;
-  const page = await fetch(root + '/concept.html');
+  const page = await fetch(root + '/classic.html');
   assert.equal(page.status, 200);
   const refs = [...(await page.text()).matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)].map(m => m[1]);
   assert.ok(refs.length >= 2);
   for (const ref of [...refs, 'images/poster/city-day.webp', 'images/poster/wide-night.webp']) {
     assert.equal((await fetch(root + '/' + ref, { method: 'HEAD' })).status, 200, ref);
   }
+  // Links to the preview address keep working.
+  const old = await fetch(root + '/concept.html', { redirect: 'manual' });
+  assert.equal(old.status, 302);
+  assert.equal(new URL(old.headers.get('location'), old.url).pathname, '/');
+  const { build } = await (await fetch(root + '/health?build=1')).json();
+  assert.ok(build, 'The homepage build must be identifiable');
 });
 
 test('static files, health and trips reject POST requests', async () => {

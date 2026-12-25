@@ -176,7 +176,7 @@ export function Notice({
             : username
               ? `Saved to ${username}.`
               : 'Saved in this browser.'}{' '}
-          <a href="./">Current planner</a>
+          <a href="./classic.html">Classic planner</a>
         </>
       )}
     </p>

@@ -1,9 +1,9 @@
 import { defineConfig } from 'vite'
 export default defineConfig({
   base: './',
-  // concept.html previews the day line design beside the current planner.
+  // classic.html keeps the previous planner available beside the new design.
   build: {
-    rollupOptions: { input: ['index.html', 'concept.html'] },
+    rollupOptions: { input: ['index.html', 'classic.html'] },
     // The server's content policy only allows fonts loaded as files.
     assetsInlineLimit: 0,
   },

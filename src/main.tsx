@@ -15,6 +15,7 @@ import {
   ChevronRight,
   ChevronDown,
   Plus,
+  Sparkles,
   Search,
   X,
   Share2,
@@ -406,6 +407,10 @@ function Planner({ workspace }: { workspace: Workspace }) {
           {name}
         </button>
       ))}
+      <button onClick={() => location.assign('./')}>
+        <Sparkles />
+        New design
+      </button>
     </nav>
   )
   const tabs = (

@@ -39,7 +39,7 @@ def watch(page, errors, external):
     page.on('response', lambda r: errors.append(f'{r.status} {r.url}') if r.status >= 400 and r.url.startswith(URL) else None)
 
 def launch(page):
-    page.goto(URL, wait_until='domcontentloaded')
+    page.goto(URL + '/classic.html', wait_until='domcontentloaded')
     expect(page.locator('body')).to_contain_text('Singapore Adventure')
     check_planner_tabs(page)
 

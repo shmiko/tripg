@@ -11,7 +11,7 @@ import { authRequest, sessionChanged, type AuthAction } from './session'
 import './account.css'
 
 // Identify the running bundle even if the server has changed since page load.
-const build = new URL(import.meta.url).pathname.match(/\/assets\/index-([\w-]+)\.js$/)?.[1]
+const build = new URL(import.meta.url).pathname.match(/\/assets\/classic-([\w-]+)\.js$/)?.[1]
 
 type Mode = 'register' | 'login' | 'password' | 'profile'
 
