@@ -2,21 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   BookOpen,
-  Car,
   ChevronLeft,
-  Footprints,
   ListChecks,
+  Map as MapIcon,
+  Image as ImageIcon,
   Pause,
   PenLine,
   Play,
   Plus,
+  Search,
   Undo2,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react'
-import '@fontsource-variable/jost'
-import '@fontsource-variable/sofia-sans-condensed'
+import '@fontsource-variable/instrument-sans'
 import { loadTrips, type Workspace } from '../storage'
 import { searchCities } from '../places'
 import type { Point } from '../routes'
@@ -31,7 +29,7 @@ import {
 } from '../helpers'
 import { dayTitle } from '../Schedule'
 import type { Activity, Place, Trip } from '../types'
-import { DayMap, dusk, gold, near } from './DayMap'
+import { DayMap, dusk, gold } from './DayMap'
 import { cityOf, findCity, sheetsFor } from './destinations'
 import { Notice, useSavedTrips, type Saving } from './saving'
 import { CalendarExport } from './Calendar'
@@ -45,8 +43,8 @@ import {
 } from './Panels'
 import { TripPage, Trips, today } from './Trips'
 import { searchPlaces } from './search'
-import { Scene } from './scenes'
-import { Skyline, height, sky, strip } from './sky'
+import { pack, photoUrl, unpack } from './photos'
+import { Backdrop, Credit, PhotoPicker, Shot, useStopPhotos } from './Pictures'
 import {
   AXIS,
   firstRoom,
@@ -65,7 +63,6 @@ import './concept.css'
 
 const [A0, A1] = AXIS
 const pct = (m: number) => ((m - A0) / (A1 - A0)) * 100 + '%'
-const PX = 1.7 // Phone layout, pixels per minute.
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n))
 const hours = Array.from({ length: (A1 - A0) / 60 + 1 }, (_, i) => A0 + i * 60)
 
@@ -121,20 +118,8 @@ function Planner({
       current = false
     }
   }, [trip.destination])
-  // Printed sheets cover the middle of a guide city. Anywhere else, and any
-  // day trip off the sheet, needs streets drawn for it.
+  // Printed sheets stand in when a browser can't draw streets.
   const [plain, setPlain] = useState(false)
-  const [west, south, east, north] = sheets[0].box
-  const streets =
-    !plain &&
-    (!city ||
-      trip.activities.some(
-        ({ lat, lng }) =>
-          lat !== null &&
-          lng !== null &&
-          near(city.centre, [lat, lng]) &&
-          (lat < south || lat > north || lng < west || lng > east),
-      ))
   const [past, setPast] = useState<Trip[]>([])
   const [day, setActive] = useState(() =>
     trip.id === 'singapore' && !dates(trip).includes(today())
@@ -163,8 +148,14 @@ function Planner({
   const [pick, setPick] = useState<(p: Point) => void>()
   const [said, setSaid] = useState('')
   const narrow = useMedia('(max-width: 760px)')
-  const low = useMedia('(min-width: 761px) and (max-height: 780px)')
-  const scroller = useRef<HTMLDivElement>(null)
+  const strip = useRef<HTMLDivElement>(null)
+  const [mapped, setMapped] = useState(false)
+  // The map is a large download, so it waits until somebody asks for it.
+  const [everMapped, setEverMapped] = useState(false)
+  const showMap = mapped || Boolean(pick)
+  useEffect(() => {
+    if (showMap) setEverMapped(true)
+  }, [showMap])
   const days = dates(trip)
 
   const live = useMemo(
@@ -192,6 +183,22 @@ function Planner({
   const line = lines[active]
   const now = locate(line, t)
   const stop = live.find((a) => a.id === picked)
+  const photoOf = useStopPhotos(whole ? live : byDay[active], trip)
+  const stops = line.filter((s) => s.type === 'stop')
+  // The photo belongs to the latest stop reached, or the first one before that.
+  const at = Math.max(0, stops.filter((s) => s.from <= t).length - 1)
+  const current = stops[at]?.stop
+  const upcoming = stops[at + 1] && photoOf(stops[at + 1].stop)
+  useEffect(() => {
+    // Fetched early, so the next photo is ready to melt in.
+    if (upcoming) new Image().src = photoUrl(upcoming.path, 1920)
+  }, [upcoming?.path])
+  useEffect(() => {
+    const el = strip.current
+    const thumb = el?.children[at] as HTMLElement | undefined
+    if (el && thumb)
+      el.scrollTo({ left: thumb.offsetLeft - el.clientWidth / 2 + thumb.clientWidth / 2, behavior: 'smooth' })
+  }, [at, active])
   const gap = line.find(
     (s): s is Segment & { type: 'free' } =>
       s.type === 'free' && s.prev.id === gapAfter,
@@ -281,6 +288,8 @@ function Planner({
     const i = days.indexOf(a.date)
     if (i >= 0) setActive(i)
     setGapAfter('')
+    setAdding(false)
+    setWhole(false)
     if (a.id !== picked) setFixing(false)
     setPicked(a.id)
     travelTo(mins(a.time))
@@ -317,13 +326,6 @@ function Planner({
     })
     return () => cancelAnimationFrame(frame)
   }, [playing, active])
-
-  // On a phone the scroll position is the time of day.
-  useEffect(() => {
-    const el = scroller.current
-    if (narrow && !whole && el && Math.abs(el.scrollTop - (t - A0) * PX) > 2)
-      el.scrollTop = (t - A0) * PX
-  }, [t, narrow, whole, editing])
 
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
@@ -422,118 +424,100 @@ function Planner({
     window.addEventListener('pointercancel', stopDrag)
   }
 
-  function row(list: Segment[], vertical = false, compact = false) {
+  /** One day on the timeline of the whole trip. */
+  function row(list: Segment[]) {
     // Very early or late stops stay reachable at the ends of the line.
     const first = (s: Segment) => clamp(s.from, A0, A1 - 20)
     const last = (s: Segment) => clamp(s.to, first(s), A1)
-    const place = (s: Segment) =>
-      vertical
-        ? { top: (first(s) - A0) * PX, height: (last(s) - first(s)) * PX }
-        : { left: pct(first(s)), width: pct(A0 + last(s) - first(s)) }
     return list.map((s) => {
-      if (s.type === 'stop') {
-        const a = s.stop
-        return (
-          <button
-            key={a.id}
-            style={place(s)}
-            className={
-              `block kind-${a.kind}` +
-              (a.id === picked ? ' chosen' : '') +
-              (a.id === drag?.id ? ' held' : '') +
-              (s.clash ? ' clash' : '')
-            }
-            title={`${a.title}, ${a.time}, ${span(a.duration)}`}
-            onPointerDown={(e) => startDrag(e, a, false)}
-            onClick={() => choose(a)}
-            onKeyDown={(e) => {
-              const by = { ArrowLeft: -15, ArrowRight: 15 }[e.key]
-              if (by) {
-                e.preventDefault()
-                nudge(a, by)
-              }
-            }}
-          >
-            {!compact && <Scene place={a} />}
-            <strong>{a.title}</strong>
-            {!compact && (
-              <span>
-                {s.clash ? (
-                  'Overlaps'
-                ) : (
-                  <>
-                    {hhmm(s.from)}
-                    <b> to {hhmm(s.to)}</b>
-                  </>
-                )}
-              </span>
-            )}
-            {!vertical && !compact && (
-              <i
-                className="grip"
-                onPointerDown={(e) => startDrag(e, a, true)}
-              />
-            )}
-          </button>
-        )
-      }
-      if (s.type === 'travel') {
-        const Icon = s.travel.mode === 'walk' ? Footprints : Car
-        const wide = vertical ? s.to - s.from >= 9 : s.to - s.from >= 14
-        return (
-          <div
-            key={'t' + s.next.id}
-            style={place(s)}
-            className={'travel' + (s.short ? ' short' : '')}
-            title={
-              `About ${s.travel.min} min ${s.travel.mode === 'walk' ? 'walk' : 'ride'} to ${s.next.title}` +
-              (s.short ? `, ${s.short} min short` : '')
-            }
-          >
-            {!compact && (wide || s.short > 0) && (
-              <span>
-                <Icon />
-                {s.short ? `${s.short} short` : s.travel.min}
-                {vertical && ' min'}
-              </span>
-            )}
-          </div>
-        )
-      }
-      return s.to - s.from < 25 || compact ? null : (
+      if (s.type !== 'stop') return null
+      const a = s.stop
+      return (
         <button
-          key={'f' + s.prev.id}
-          style={place(s)}
-          className={'free' + (s.prev.id === gapAfter ? ' chosen' : '')}
-          aria-label={`${span(s.to - s.from)} free after ${s.prev.title}. See ideas`}
-          onClick={() => {
-            setPicked('')
-            setGapAfter(s.prev.id)
-            travelTo(s.from + 1)
+          key={a.id}
+          style={{ left: pct(first(s)), width: pct(A0 + last(s) - first(s)) }}
+          className={
+            'block' +
+            (a.id === picked ? ' chosen' : '') +
+            (a.id === drag?.id ? ' held' : '') +
+            (s.clash ? ' clash' : '')
+          }
+          title={`${a.title}, ${a.time}, ${span(a.duration)}`}
+          onPointerDown={(e) => startDrag(e, a, false)}
+          onClick={() => choose(a)}
+          onKeyDown={(e) => {
+            const by = { ArrowLeft: -15, ArrowRight: 15 }[e.key]
+            if (by) {
+              e.preventDefault()
+              nudge(a, by)
+            }
           }}
         >
-          <Plus />
-          <span>{span(s.to - s.from)} free</span>
+          <Shot photo={photoOf(a)} />
+          <strong>{a.title}</strong>
+          <span>{s.clash ? 'Overlaps' : hhmm(s.from)}</span>
+          <i className="grip" onPointerDown={(e) => startDrag(e, a, true)} />
         </button>
       )
     })
   }
 
-  // The overview always uses daylight so every day can be compared.
-  const shade = whole ? 13 * 60 : t
-  const air = sky(shade)
-  const empty = (style?: React.CSSProperties) => (
-    <button
-      className={'free first' + (starting ? ' chosen' : '')}
-      style={style ?? { left: pct(9 * 60), width: '56%' }}
-      onClick={() => {
-        setPicked('')
-        setGapAfter('start')
-      }}
-    >
-      <Plus />
-      <span>Choose a first place</span>
-    </button>
+  /** One day as a list to read down. */
+  function agenda(list: Segment[]) {
+    return list.map((s) => {
+      if (s.type === 'stop') {
+        const a = s.stop
+        return (
+          <li key={a.id}>
+            <button
+              className={'block' + (a.id === current?.id ? ' chosen' : '')}
+              aria-current={a.id === current?.id ? 'true' : undefined}
+              title={`${a.title}, ${a.time}, ${span(a.duration)}`}
+              onClick={() => choose(a)}
+            >
+              <time>{a.time}</time>
+              <span>
+                <strong>{a.title}</strong>
+                {s.clash ? (
+                  <em>Overlaps the stop before it</em>
+                ) : (
+                  <small>{a.notes.trim() || a.location || span(a.duration)}</small>
+                )}
+              </span>
+            </button>
+          </li>
+        )
+      }
+      if (s.type === 'travel') {
+        const how = s.travel.mode === 'walk' ? 'walk' : 'ride'
+        return (
+          <li key={'t' + s.next.id} className={'travel' + (s.short ? ' short' : '')}>
+            {span(s.travel.min)} {how}
+            {s.short > 0 && <em>, leave {span(s.short)} earlier</em>}
+          </li>
+        )
+      }
+      return s.to - s.from < 25 ? null : (
+        <li key={'f' + s.prev.id}>
+          <button
+            className="free"
+            aria-label={`${span(s.to - s.from)} free after ${s.prev.title}. See ideas`}
+            onClick={() => {
+              setPicked('')
+              setGapAfter(s.prev.id)
+              travelTo(s.from + 1)
+            }}
+          >
+            {span(s.to - s.from)} free <span>See ideas</span>
+          </button>
+        </li>
+      )
+    })
+  }
+
+  const ideaPhoto = useStopPhotos(
+    [...(gap ? ideas(trip, gap).map((i) => i.place) : []), ...fresh, ...(adding ? guide(trip).slice(0, 6) : [])] as Activity[],
+    trip,
   )
   const suggestions = gap ? ideas(trip, gap) : []
   const undone = (trip.checklist ?? []).filter((x) => !x.done).length
@@ -557,71 +541,310 @@ function Planner({
         }}
       />
     )
-  return (
-    <div
-      className={
-        'app' + (whole ? ' whole' : '') + (pick ? ' picking' : '') + (dusk(shade) > 0.5 ? ' night' : '')
-      }
-      style={
-        {
-          '--dusk': dusk(shade).toFixed(2),
-          '--gold': gold(shade).toFixed(2),
-          '--top': air.top,
-          '--low': air.low,
-          '--strip': strip,
-          '--lift': (-18 * Math.max(0, height(t))).toFixed(1) + 'px',
-        } as React.CSSProperties
-      }
-    >
-      <section className="stage">
-        <DayMap
-          key={streets ? 'live' : sheets[0].url}
-          sheets={sheets}
-          live={streets}
-          failed={() => setPlain(true)}
-          centre={centre}
-          days={lines}
-          active={active}
-          whole={whole}
-          narrow={narrow}
-          t={t}
-          here={whole ? null : now.point}
-          selected={picked}
-          choose={choose}
-          pick={pick}
-        />
-        <header>
-          <Skyline short={low} city={city?.slug} t={shade} narrow={narrow} rise={whole ? 142 : 226} />
-          <button className="back" onClick={home}>
-            <ChevronLeft /> {trip.title}
+  const title = formatDate(days[active], { weekday: 'long', day: 'numeric', month: 'long' })
+  const tools = (
+    <div className="acts">
+      <button className="round" aria-label="Undo" title="Undo" disabled={!past.length} onClick={undo}>
+        <Undo2 />
+      </button>
+      <button
+        className="round"
+        aria-label={'Checklist' + (undone ? `, ${undone} left to do` : '')}
+        aria-pressed={side === 'tasks'}
+        title="Checklist"
+        onClick={() => {
+          setWhole(false)
+          openSide('tasks')
+        }}
+      >
+        <ListChecks />
+        {undone > 0 && <i className="count">{undone}</i>}
+      </button>
+      <button
+        className="round"
+        aria-label="Memories"
+        aria-pressed={side === 'notes'}
+        title="Memories"
+        onClick={() => {
+          setWhole(false)
+          openSide('notes')
+        }}
+      >
+        <BookOpen />
+      </button>
+      <button
+        className="round"
+        aria-label="Trip details"
+        title="Trip details"
+        onClick={() => {
+          setPlaying(false)
+          edit()
+        }}
+      >
+        <PenLine />
+      </button>
+    </div>
+  )
+  const back = (
+    <button className="back" onClick={home}>
+      <ChevronLeft /> {trip.title}
+    </button>
+  )
+  const status = (
+    <p className="said" role="status" key={past.length + said}>
+      {said}
+    </p>
+  )
+  const turn = () => {
+    setPlaying(false)
+    setPicked('')
+    setGapAfter('')
+    setAdding(false)
+    setListing(undefined)
+    setWhole(!whole)
+  }
+
+  if (whole)
+    return (
+      <div className="app whole">
+        <div className="bar">
+          {back}
+          {tools}
+        </div>
+        <div className="lead">
+          <h1>{days.length === 1 ? 'One day' : `${days.length} days`}</h1>
+          <p>
+            {narrow
+              ? 'Tap a day to open it.'
+              : 'Drag a stop to another day or time. Pull its right edge to stay longer.'}
+          </p>
+          <button className="zoom" onClick={turn}>
+            One day
           </button>
-          {whole ? (
-            <>
-              <h1>{days.length} days</h1>
-              <p className="detail">
-                {narrow
-                  ? 'Tap a day to open it.'
-                  : 'Drag a stop to any day or time.'}
-              </p>
-            </>
-          ) : (
-            <>
-              <time aria-label={hhmm(t)}>
-                {[...hhmm(t)].map((c, i) => (
-                  <span key={i}>{c}</span>
+        </div>
+        {narrow ? (
+          <ul className="cards">
+            {days.map((d, i) => {
+              const first = byDay[i][0]
+              return (
+                <li key={d}>
+                  <button
+                    onClick={() => {
+                      openDay(i)
+                      setWhole(false)
+                    }}
+                  >
+                    {first && <Shot photo={photoOf(first)} width={1280} />}
+                    <strong>{formatDate(d, { weekday: 'long', day: 'numeric' })}</strong>
+                    <span>
+                      {byDay[i].length
+                        ? byDay[i].map((a) => a.title).join(', ')
+                        : 'Nothing planned yet'}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <div className="rows">
+            <div className="ruler">
+              <span className="label" />
+              <div className="track">
+                {hours.map((h) => (
+                  <time key={h} style={{ left: pct(h) }}>
+                    {Math.floor(h / 60)}
+                  </time>
                 ))}
-              </time>
-              <h1>{now.line}</h1>
-              <p className="detail">{now.detail}</p>
-            </>
-          )}
-        </header>
+              </div>
+            </div>
+            {days.map((d, i) => (
+              <div
+                key={d}
+                data-day={d}
+                className={
+                  'row' +
+                  (i === active ? ' active' : '') +
+                  (drag?.date === d ? ' target' : '')
+                }
+              >
+                <button
+                  className="label"
+                  onClick={() => {
+                    openDay(i)
+                    setWhole(false)
+                  }}
+                >
+                  <strong>{formatDate(d, { weekday: 'short', day: 'numeric' })}</strong>
+                  <span>
+                    {tight[i]
+                      ? 'Check the timing'
+                      : trip.id === 'singapore'
+                        ? dayTitle(trip, i)
+                        : `Day ${i + 1}`}
+                  </span>
+                </button>
+                <div className="track">{row(lines[i])}</div>
+              </div>
+            ))}
+          </div>
+        )}
         <Notice className="preview" saving={saving} />
+        {status}
+      </div>
+    )
+
+  const shown = current && photoOf(current)
+  // Light follows the clock: golden before sunset, blue after it.
+  const light = { '--dusk': dusk(t).toFixed(2), '--gold': gold(t).toFixed(2) } as React.CSSProperties
+  return (
+    <div className={'app' + (showMap ? ' mapped' : '') + (pick ? ' picking' : '')}>
+      <section className="stage" aria-label="The day in pictures" style={light}>
+        <Backdrop photo={current ? shown : photoOf({ title: '', lat: null, lng: null, image: '' })} alt={current?.title ?? cityOf(trip.destination)} />
+        <div className="light" />
+        <header>
+          <span>{narrow ? title : 'Calmapit'}</span>
+          <div>
+            {stops.length > 0 && !showMap && (
+              <button
+                className="pill"
+                aria-label={playing ? 'Pause' : 'Play the day'}
+                onClick={() => {
+                  setPicked('')
+                  setGapAfter('')
+                  setPlaying(!playing)
+                }}
+              >
+                {playing ? <Pause /> : <Play />}
+                {playing ? 'Pause' : 'Play'}
+              </button>
+            )}
+            {!pick && (
+              <button className="pill" aria-pressed={mapped} onClick={() => setMapped(!mapped)}>
+                {mapped ? <ImageIcon /> : <MapIcon />}
+                {mapped ? 'Photos' : 'Map'}
+              </button>
+            )}
+          </div>
+        </header>
+        <div className="caption">
+          <time>{hhmm(t)}</time>
+          <p className="name">{current?.title ?? 'A free day'}</p>
+          <p className="detail">{now.detail.replace(/^To /, now.line + ' to ')}</p>
+          <div className="strip" ref={strip}>
+            {stops.map((s, i) => {
+              const until = stops[i + 1]?.from ?? s.to
+              const done = clamp((t - s.from) / Math.max(1, until - s.from), 0, 1)
+              return (
+                <button
+                  key={s.stop.id}
+                  aria-label={`${s.stop.time}, ${s.stop.title}`}
+                  aria-current={i === at ? 'true' : undefined}
+                  onClick={() => {
+                    if (picked || gapAfter) choose(s.stop)
+                    else travelTo(s.from)
+                  }}
+                >
+                  <i>
+                    <b style={{ transform: `scaleX(${i === at ? Math.max(0.06, done) : done})` }} />
+                  </i>
+                  <Shot photo={photoOf(s.stop)} />
+                  <span>{s.stop.time}</span>
+                </button>
+              )
+            })}
+          </div>
+          <Credit photo={shown} />
+        </div>
+        {(everMapped || showMap) && (
+          <div className="atlas" inert={!showMap}>
+            <DayMap
+              key={plain ? sheets[0].url : 'live'}
+              sheets={sheets}
+              live={!plain}
+              failed={() => setPlain(true)}
+              centre={centre}
+              days={lines}
+              active={active}
+              narrow={narrow}
+              selected={current?.id ?? ''}
+              choose={choose}
+              pick={pick}
+            />
+          </div>
+        )}
         {pick && (
           <p className="pickbar">
             Choose the spot on the map.
             <button onClick={() => setPick(undefined)}>Cancel</button>
           </p>
+        )}
+      </section>
+
+      <section className="panel" aria-label="The plan">
+        {/* Out of reach while something else covers it. */}
+        <div className="plan" inert={Boolean(stop || gapAfter || side || adding)}>
+        <div className="bar">
+          {back}
+          {tools}
+        </div>
+        <h1>{title}</h1>
+        <nav aria-label="Days">
+          {days.map((d, i) => (
+            <button
+              key={d}
+              aria-pressed={i === active}
+              aria-label={formatDate(d) + (tight[i] ? ', timing needs attention' : '')}
+              onClick={() => openDay(i)}
+            >
+              {formatDate(d, { weekday: 'short' })} <b>{+d.slice(8)}</b>
+              {tight[i] && <i className="warn" />}
+            </button>
+          ))}
+        </nav>
+        <ol className="agenda">
+          {agenda(line)}
+          {!line.length && (
+            <li>
+              <button
+                className="free first"
+                onClick={() => {
+                  setPicked('')
+                  setGapAfter('start')
+                }}
+              >
+                Nothing planned yet <span>Choose a first place</span>
+              </button>
+            </li>
+          )}
+        </ol>
+        <div className="end">
+          <button className="add" onClick={() => setAdding(true)}>
+            <Search />
+            <span>Add a place or a plan</span>
+          </button>
+          <button className="zoom" onClick={turn}>
+            Whole trip
+          </button>
+        </div>
+        </div>
+        <Notice className="preview" saving={saving} />
+        {adding && (
+          <AddPlace
+            centre={centre}
+            choices={guide(trip)}
+            saved={saved}
+            planned={trip.activities}
+            photo={ideaPhoto}
+            kept={kept}
+            toggle={toggleKept}
+            day={formatDate(days[active])}
+            close={() => setAdding(false)}
+            add={(p) => {
+              setWhole(false)
+              insert(p, firstRoom(line, p))
+            }}
+          />
         )}
         {side && (
           <SidePanel
@@ -644,13 +867,13 @@ function Planner({
         {stop && fixing && (
           <aside
             aria-label={'Edit ' + stop.title}
-            style={pick ? { display: 'none' } : undefined}
+            style={pick && narrow ? { display: 'none' } : undefined}
           >
             <StopEditor
               key={stop.id}
               stop={stop}
               days={days}
-              hidden={Boolean(pick)}
+              hidden={Boolean(pick) && narrow}
               pick={(use) =>
                 setPick(() => (p: Point) => {
                   use(p)
@@ -669,8 +892,8 @@ function Planner({
         )}
         {stop && !fixing && (
           <aside aria-label={stop.title}>
-            <div className={'plate kind-' + stop.kind}>
-              <Scene place={stop} />
+            <div className="plate">
+              <Shot photo={photoOf(stop)} width={1280} />
             </div>
             <button
               className="close"
@@ -707,6 +930,17 @@ function Planner({
                 }}
               />
             </label>
+            <PhotoPicker
+              key={'photo' + stop.id}
+              words={stop.title + ' ' + cityOf(trip.destination)}
+              chosen={unpack(stop.image)}
+              choose={(path) =>
+                change(
+                  { ...stop, image: path && pack(path) },
+                  path ? 'Photo changed.' : 'Back to the automatic photo.',
+                )
+              }
+            />
             <CalendarExport key={'calendar' + stop.id} trip={trip} stop={stop} />
             <div className="foot">
               <a href={directions(stop)} target="_blank" rel="noreferrer">
@@ -755,8 +989,8 @@ function Planner({
               {fresh.map((p) => (
                 <li key={p.id}>
                   <button onClick={() => insert(p, firstRoom(line, p))}>
-                    <i className={'stamp kind-' + p.kind}>
-                      <Scene place={p} />
+                    <i className="stamp">
+                      <Shot photo={ideaPhoto(p)} />
                     </i>
                     <span>
                       <strong>{p.title}</strong>
@@ -799,8 +1033,8 @@ function Planner({
               {suggestions.map((i) => (
                 <li key={i.place.id}>
                   <button onClick={() => insert(i.place, i.start, i.stay)}>
-                    <i className={'stamp kind-' + i.place.kind}>
-                      <Scene place={i.place} />
+                    <i className="stamp">
+                      <Shot photo={ideaPhoto(i.place)} />
                     </i>
                     <span>
                       <strong>{i.place.title}</strong>
@@ -816,230 +1050,7 @@ function Planner({
           </aside>
         )}
       </section>
-
-      <section className="panel">
-        <div className="bar">
-          {whole ? (
-            <div className="legend">
-              {Object.entries(kinds).map(([kind, name]) => (
-                <span key={kind}>
-                  <i className={'dot kind-' + kind} />
-                  {name}
-                </span>
-              ))}
-            </div>
-          ) : (
-          <nav aria-label="Days">
-            {days.map((d, i) => (
-              <button
-                key={d}
-                data-day={d}
-                className={drag?.date === d ? 'target' : ''}
-                aria-pressed={i === active}
-                aria-label={
-                  formatDate(d) + (tight[i] ? ', timing needs attention' : '')
-                }
-                onClick={() => {
-                  openDay(i)
-                }}
-              >
-                {formatDate(d, { weekday: 'short' })} <b>{+d.slice(8)}</b>
-                {tight[i] && <i className="warn" />}
-              </button>
-            ))}
-          </nav>
-          )}
-          <div className="acts">
-            {!whole && (
-              <button
-                className="round"
-                aria-label={playing ? 'Pause' : 'Play the day'}
-                title={playing ? 'Pause' : 'Play the day'}
-                onClick={() => {
-                  setPicked('')
-                  setGapAfter('')
-                  setPlaying(!playing)
-                }}
-              >
-                {playing ? <Pause /> : <Play />}
-              </button>
-            )}
-            <button
-              className="round only-phone"
-              aria-label="My trips"
-              title="My trips"
-              onClick={home}
-            >
-              <ChevronLeft />
-            </button>
-            <button
-              className="round"
-              aria-label="Undo"
-              title="Undo"
-              disabled={!past.length}
-              onClick={undo}
-            >
-              <Undo2 />
-            </button>
-            <button
-              className="round"
-              aria-label={
-                'Checklist' + (undone ? `, ${undone} left to do` : '')
-              }
-              aria-pressed={side === 'tasks'}
-              title="Checklist"
-              onClick={() => openSide('tasks')}
-            >
-              <ListChecks />
-              {undone > 0 && <i className="count">{undone}</i>}
-            </button>
-            <button
-              className="round not-phone"
-              aria-label="Memories"
-              aria-pressed={side === 'notes'}
-              title="Memories"
-              onClick={() => openSide('notes')}
-            >
-              <BookOpen />
-            </button>
-            <button
-              className={'round' + (whole ? '' : ' not-phone')}
-              aria-label="Trip details"
-              title="Trip details"
-              onClick={() => {
-                setPlaying(false)
-                edit()
-              }}
-            >
-              <PenLine />
-            </button>
-            <button
-              className="zoom"
-              onClick={() => {
-                setPlaying(false)
-                setPicked('')
-                setGapAfter('')
-                setWhole(!whole)
-              }}
-            >
-              {whole ? <ZoomIn /> : <ZoomOut />}
-              {whole ? 'One day' : 'Whole trip'}
-            </button>
-            <button className="add" onClick={() => setAdding(!adding)}>
-              <Plus />
-              <span>Add</span>
-            </button>
-          </div>
-        </div>
-        {adding && (
-          <AddPlace
-            centre={centre}
-            choices={guide(trip)}
-            saved={saved}
-            planned={trip.activities}
-            kept={kept}
-            toggle={toggleKept}
-            day={formatDate(days[active])}
-            close={() => setAdding(false)}
-            add={(p) => {
-              setWhole(false)
-              insert(p, firstRoom(line, p))
-            }}
-          />
-        )}
-        {narrow && !whole ? (
-          <div
-            className="vertical"
-            ref={scroller}
-            onScroll={(e) => {
-              if (!playing)
-                setT(clamp(A0 + e.currentTarget.scrollTop / PX, A0, A1))
-            }}
-          >
-            <i className="sun" />
-            <div className="tall" style={{ height: (A1 - A0) * PX }}>
-              <div className="sky" />
-              {hours.map((h) => (
-                <time key={h} style={{ top: (h - A0) * PX }}>
-                  {hhmm(h)}
-                </time>
-              ))}
-              <div className="lane">
-                {row(line, true)}
-                {!line.length && empty({ top: 150 * PX, height: 240 * PX })}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="rows">
-            <div className="ruler">
-              <span className="label" />
-              <div className="track">
-                {hours.map((h) => (
-                  <time
-                    key={h}
-                    className={h >= 1170 ? 'dark' : ''}
-                    style={{ left: pct(h) }}
-                  >
-                    {Math.floor(h / 60)}
-                  </time>
-                ))}
-                {!whole && (
-                  <input
-                    type="range"
-                    aria-label="Time of day"
-                    aria-valuetext={`${hhmm(t)}. ${now.line}`}
-                    min={A0}
-                    max={A1}
-                    step={1}
-                    value={Math.round(t)}
-                    onChange={(e) => travelTo(+e.target.value)}
-                  />
-                )}
-              </div>
-            </div>
-            {days.map((d, i) => (
-              <div
-                key={d}
-                data-day={d}
-                inert={!whole && i !== active}
-                className={
-                  'row' +
-                  (i === active ? ' active' : '') +
-                  (drag?.date === d ? ' target' : '')
-                }
-              >
-                <button
-                  className="label"
-                  onClick={() => {
-                    if (whole) openDay(i)
-                    setWhole(!whole)
-                  }}
-                >
-                  <strong>
-                    {formatDate(d, { weekday: 'short', day: 'numeric' })}
-                  </strong>
-                  <span>
-                    {trip.id === 'singapore'
-                      ? dayTitle(trip, i)
-                      : `Day ${i + 1}`}
-                  </span>
-                </button>
-                <div className="track">
-                  {row(lines[i], false, whole)}
-                  {!whole && i === active && !line.length && empty()}
-                  {!whole && i === active && (
-                    <div className="playhead" style={{ left: pct(t) }} />
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-      <p className="said" role="status" key={past.length + said}>
-        {said}
-      </p>
+      {status}
     </div>
   )
 }
@@ -1049,6 +1060,7 @@ function AddPlace({
   choices,
   saved,
   planned,
+  photo,
   kept,
   toggle,
   day,
@@ -1060,6 +1072,7 @@ function AddPlace({
   choices: Place[]
   saved: Place[]
   planned: Place[]
+  photo: ReturnType<typeof useStopPhotos>
   kept: (p: Place) => boolean
   toggle: (p: Place) => void
   day: string
@@ -1173,8 +1186,8 @@ function AddPlace({
         {[...found, ...more].map((p) => (
           <li key={p.id} className="pair">
             <button type="button" onClick={() => add(p)}>
-              <i className={'stamp kind-' + p.kind}>
-                <Scene place={p} />
+              <i className="stamp">
+                <Shot photo={photo(p)} />
               </i>
               <span>
                 <strong>{p.title}</strong>

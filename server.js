@@ -70,10 +70,11 @@ function validPlace(item) {
 }
 
 const TRIP_KEYS = new Set(['id', 'title', 'destination', 'start', 'end', 'travellers', 'activities',
-  'archived', 'checklist', 'savedPlaces']);
+  'archived', 'checklist', 'savedPlaces', 'image']);
 function validTrip(trip) {
   return Object.keys(trip).every(key => TRIP_KEYS.has(key)) &&
     (trip.archived === undefined || typeof trip.archived === 'boolean') &&
+    (trip.image === undefined || text(trip.image, 500)) &&
     (trip.savedPlaces === undefined || validList(trip.savedPlaces, 300, item =>
       Object.keys(item).length === 9 && validPlace(item))) &&
     (trip.checklist === undefined || validList(trip.checklist, 100, item =>
@@ -150,10 +151,10 @@ function createHandler(store, dist = join(__dirname, 'dist')) {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Content-Security-Policy', [
       "default-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
-      // Place search and street maps. Everything else comes from this server.
-      "connect-src 'self' https://photon.komoot.io https://tiles.openfreemap.org",
+      // Place search, street maps and photo search. Everything else comes from this server.
+      "connect-src 'self' https://photon.komoot.io https://tiles.openfreemap.org https://en.wikipedia.org https://commons.wikimedia.org https://api.openverse.org",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://tile.openstreetmap.org"
+      "img-src 'self' data: blob: https://upload.wikimedia.org https://*.basemaps.cartocdn.com https://tile.openstreetmap.org"
     ].join('; '));
     const path = req.url.split('?', 1)[0];
     const collection = path === '/api/trips';

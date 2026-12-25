@@ -23,6 +23,10 @@ const images = new Set([
   'universal',
 ])
 
+/** A photo chosen from Wikimedia Commons, stored as its path there. */
+const isPhoto = (image: string) =>
+  /^commons:\w\/\w\w\/[^/\s"'<>\\]+\.jpe?g$/i.test(image)
+
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
@@ -105,7 +109,7 @@ function place(input: Record<string, unknown>, label: string, id: string): Place
     label + ' needs valid latitude and longitude, or neither.',
   )
   const image = text(input.image, 500, label + ' image')
-  check(images.has(image), label + ' uses an unknown image.')
+  check(images.has(image) || isPhoto(image), label + ' uses an unknown image.')
   return {
     id,
     lat,
@@ -161,6 +165,11 @@ export function importTrip(input: unknown): Trip {
     end,
     activities,
     archived: false,
+  }
+  if ('image' in input) {
+    const image = text(input.image, 500, 'Cover photo')
+    check(!image || isPhoto(image), 'The cover photo is not recognised.')
+    trip.image = image
   }
   if ('savedPlaces' in input) {
     // Catalogue IDs are stable across trips so the same place stays bookmarked.

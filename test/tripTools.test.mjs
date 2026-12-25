@@ -199,3 +199,13 @@ test('saved place import validates content, unique IDs and 300-place limit', () 
     assert.throws(() => importTrip({ ...trip, savedPlaces }), /Saved place/)
   }
 })
+
+test('photos from Commons survive a file, and other addresses are refused', () => {
+  const image = 'commons:b/bc/Two_%281%29.jpg'
+  const source = { ...trip, image, activities: trip.activities.map((a) => ({ ...a, image })) }
+  const copy = importTrip(source)
+  assert.equal(copy.image, image)
+  assert.equal(copy.activities[0].image, image)
+  for (const bad of ['https://example.com/a.jpg', 'commons:../x.jpg', 'commons:a/ab/x.svg'])
+    assert.throws(() => importTrip({ ...source, image: bad }))
+})

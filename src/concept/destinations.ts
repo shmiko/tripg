@@ -15,20 +15,6 @@ export function findCity(destination: string) {
     return name === full || cityOf(name) === full
   })
 }
-/** Minutes past midnight now at the destination, if its time zone is known. */
-export function timeThere(city?: Destination) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: city?.zone,
-  }).formatToParts(new Date())
-  const get = (type: string) => Number(parts.find((p) => p.type === type)!.value)
-  return get('hour') * 60 + get('minute')
-}
-/** The small hours look like late evening. */
-export const skyTime = (t: number) => (t < 400 ? 1380 : Math.max(420, t))
-
 export type Sheet = { url: string; box: Destination['box'] }
 export function sheetsFor(destination: string): Sheet[] {
   const at = './images/poster/'

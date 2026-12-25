@@ -13,22 +13,12 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 
 setWorkerUrl(new URL(workerUrl, location.href).href)
 
-// The colours match the printed sheets in tools/map/style.js.
-const palettes = {
-  day: {
-    land: '#f1f5ec', park: '#a5d6b3', wood: '#8ccaa3', sand: '#fbe3b0', built: '#e6ece4',
-    building: '#d5dfd8', minor: '#ffffff', middle: '#ffffff', major: '#ffd08a',
-    casing: '#e2e6da', rail: '#b9c6c4', text: '#24405a', sea: '#94d5d5',
-    seaText: '#24405a', seaHalo: '#c3e9e3',
-  },
-  night: {
-    land: '#1d2557', park: '#1c4058', wood: '#1a4a5c', sand: '#3a3868', built: '#232b61',
-    building: '#343c7c', minor: '#5158a0', middle: '#d99a72', major: '#ffc168',
-    casing: '#1d2557', rail: '#4a5196', text: '#e4e6ff', sea: '#101c4a',
-    seaText: '#8fb0e6', seaHalo: '#0d1640',
-  },
+const p = {
+  land: '#f3f4f1', park: '#dfe8db', wood: '#d5e1d1', sand: '#efeadb', built: '#eeefec',
+  building: '#e3e5e1', minor: '#ffffff', middle: '#ffffff', major: '#ffffff',
+  casing: '#d9dcd7', rail: '#cfd3ce', text: '#4a5650', sea: '#c4d6da',
+  seaText: '#5a737b', seaHalo: '#d6e3e6',
 }
-type Mood = keyof typeof palettes
 
 const source = 'streets'
 const is = (...classes: string[]): ExpressionSpecification => [
@@ -39,9 +29,7 @@ const grow = (far: number, city: number, street: number): ExpressionSpecificatio
   'interpolate', ['exponential', 1.4], ['zoom'], 5, far, 11, city, 16, street,
 ]
 
-function style(mood: Mood): StyleSpecification {
-  const p = palettes[mood]
-  const night = mood === 'night'
+function style(): StyleSpecification {
   const fill = (
     id: string,
     layer: string,
@@ -80,7 +68,7 @@ function style(mood: Mood): StyleSpecification {
     layout: {
       'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
       // Drawn from the page's own font, so no glyphs are downloaded.
-      'text-font': ['Jost Variable'],
+      'text-font': ['Instrument Sans Variable'],
       'text-size': size,
       'text-max-width': 7,
       'text-padding': 18,
@@ -120,15 +108,11 @@ function style(mood: Mood): StyleSpecification {
       { ...fill('building', 'building', p.building), minzoom: 13.5 } as LayerSpecification,
       road('path', ['path'], p.minor, grow(0, 0.5, 1.6), { 'line-dasharray': [1, 2] }, 14),
       road('rail', ['rail', 'transit'], p.rail, grow(0.2, 0.7, 1.6), { 'line-opacity': 0.7 }, 9),
-      road('minor', ['minor', 'service'], p.minor, grow(0, 0.6, 5), { 'line-opacity': night ? 0.65 : 1 }, 11),
-      ...(night
-        ? [road('glow', major, '#ff9440', grow(1, 8, 26), { 'line-blur': grow(1, 8, 26), 'line-opacity': 0.55 }, 6)]
-        : [
-            road('middle-edge', middle, p.casing, grow(0, 2, 10), {}, 10),
-            road('major-edge', major, p.casing, grow(0.6, 3.4, 13), {}, 6),
-          ]),
-      road('middle', middle, p.middle, grow(0, night ? 0.8 : 1.2, night ? 3 : 8), {}, 9),
-      road('major', major, p.major, grow(0.4, 2, night ? 5 : 10)),
+      road('minor', ['minor', 'service'], p.minor, grow(0, 0.6, 5), {}, 11),
+      road('middle-edge', middle, p.casing, grow(0, 2, 10), {}, 10),
+      road('major-edge', major, p.casing, grow(0.6, 3.4, 13), {}, 6),
+      road('middle', middle, p.middle, grow(0, 1.2, 8), {}, 9),
+      road('major', major, p.major, grow(0.4, 2, 10)),
       label('sea', 'water_name', ['bay', 'strait', 'sea', 'ocean', 'lake'], 15, [2, 15], true),
       label('hood', 'place', ['suburb', 'quarter', 'neighbourhood', 'island'], 14, [12, 22]),
       label('town', 'place', ['town', 'village'], 14, [9, 15]),
@@ -138,10 +122,10 @@ function style(mood: Mood): StyleSpecification {
   }
 }
 
-/** Adds one edition of the street map. Calls failed() if it can't be drawn. */
-export function streets(mood: Mood, pane: string, failed: () => void) {
+/** The street map. Calls failed() if it can't be drawn. */
+export function streets(failed: () => void) {
   let ready = false
-  const layer = maplibreGL({ style: style(mood), pane, attributionControl: false } as Parameters<typeof maplibreGL>[0])
+  const layer = maplibreGL({ style: style(), pane: 'tilePane', attributionControl: false } as Parameters<typeof maplibreGL>[0])
   layer.on('add', () => {
     const gl = layer.getMaplibreMap()
     gl.on('load', () => (ready = true))
