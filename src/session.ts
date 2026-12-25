@@ -1,4 +1,12 @@
-export type AuthAction = 'register' | 'login' | 'password' | 'logout'
+export type AuthAction =
+  | 'register'
+  | 'login'
+  | 'password'
+  | 'logout'
+  | 'email'
+  | 'confirm'
+  | 'forgot'
+  | 'reset'
 
 /** Sends an account request. Returns what went wrong, or null on success. */
 export async function authRequest(
@@ -33,7 +41,7 @@ export function sessionChanged(action: AuthAction) {
         if (previous) localStorage.setItem(signed, previous)
         else localStorage.removeItem(signed)
         localStorage.removeItem(key)
-      } else if (action === 'login' || action === 'logout') {
+      } else if (['login', 'logout', 'reset'].includes(action)) {
         localStorage.removeItem(signed)
       }
     }

@@ -8,9 +8,13 @@ const columns = {
   collections: ['owner', 'revision', 'trips', 'updated_at'],
   sessions: ['digest', 'owner', 'expires'],
   retired_guests: ['id'],
-  auth_limits: ['bucket', 'attempts', 'expires']
+  auth_limits: ['bucket', 'attempts', 'expires'],
+  emails: ['owner', 'email'],
+  mail_links: ['digest', 'kind', 'owner', 'version', 'email', 'expires']
 };
 const tables = ['settings', ...Object.keys(columns)];
+// Backups from before password reset don't have these.
+const added = ['emails', 'mail_links'];
 const expected = tables.map(name => 'calmapit_' + name);
 
 class ImportError extends Error {}
@@ -22,14 +26,16 @@ function validateSource(db) {
     throw new ImportError('SQLite integrity check failed.');
   }
   const present = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-  if (present.length !== tables.length || present.some(row => !tables.includes(row.name))) {
-    throw new ImportError('Expected a CALMAPIT v0.3 SQLite backup.');
+  const names = present.map(row => row.name);
+  if (names.some(name => !tables.includes(name)) ||
+      tables.some(name => !names.includes(name) && !added.includes(name))) {
+    throw new ImportError('Expected a CALMAPIT SQLite backup.');
   }
   const key = db.prepare('SELECT cookie_key FROM settings WHERE id = 1').get()?.cookie_key;
   if (!(key instanceof Uint8Array) || key.length !== 32) {
     throw new ImportError('Invalid signing key in the SQLite backup.');
   }
-  return Buffer.from(key);
+  return { key: Buffer.from(key), names };
 }
 
 async function copyRows(db, connection, table, fields) {
@@ -52,7 +58,7 @@ async function copyRows(db, connection, table, fields) {
   return total;
 }
 
-async function transfer(db, key, pool) {
+async function transfer(db, { key, names }, pool) {
   const [existing] = await pool.query('SHOW TABLES');
   if (existing.some(row => !expected.includes(Object.values(row)[0]))) {
     throw new ImportError('Use a dedicated, empty database without unrelated tables.');
@@ -78,7 +84,7 @@ async function transfer(db, key, pool) {
     await connection.execute('UPDATE calmapit_settings SET cookie_key = ? WHERE id = 1', [key]);
     const counts = {};
     for (const [table, fields] of Object.entries(columns)) {
-      counts[table] = await copyRows(db, connection, table, fields);
+      if (names.includes(table)) counts[table] = await copyRows(db, connection, table, fields);
     }
     await connection.commit();
     return counts;
@@ -103,11 +109,11 @@ async function main(args) {
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(args[1], { readOnly: true });
   try {
-    const key = validateSource(db);
+    const source = validateSource(db);
     const config = require('../storage').mysqlConfig();
     const pool = require('mysql2/promise').createPool(config);
     try {
-      const counts = await transfer(db, key, pool);
+      const counts = await transfer(db, source, pool);
       console.log('Import committed. Copied ' + counts.accounts + ' accounts and ' + counts.collections + ' trip collections.');
     } finally {
       await pool.end();

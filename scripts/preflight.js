@@ -11,7 +11,7 @@ function checkFile(name) {
 }
 
 function checkPackage() {
-  for (const name of ['package.json', 'app.js', 'server.js', 'auth.js', 'db.js', 'storage.js', 'mysql.js', 'staging.js', 'dist/index.html', 'dist/classic.html']) {
+  for (const name of ['package.json', 'app.js', 'server.js', 'auth.js', 'db.js', 'storage.js', 'mysql.js', 'staging.js', 'mail.js', 'recovery.js', 'errors.js', 'dist/index.html', 'dist/classic.html']) {
     checkFile(name);
   }
   const manifest = path.join(root, 'build-files.json');
@@ -103,6 +103,20 @@ async function checkMySQL() {
   }
 }
 
+// Signs in to the mail server without sending anything.
+async function checkMail() {
+  const { mailConfig, openMail } = require('../mail');
+  if (!mailConfig()) return console.log('Password reset is off. See CPANEL.md to turn it on.');
+  const mail = openMail();
+  if (!mail) throw new Error('Run NPM Install in the application root.');
+  try { await mail.check(); }
+  catch (error) {
+    throw new Error('The mail server refused the connection (' + (error.code || error.name) +
+      '). Check the CALMAPIT_SMTP_ settings.');
+  }
+  console.log('OK  Mail server sign-in for password reset');
+}
+
 async function main() {
   const [major, minor] = process.versions.node.split('.').map(Number);
   const releaseOnly = process.argv[2] === '--release';
@@ -118,6 +132,7 @@ async function main() {
   if (releaseOnly) {
     // Cron doesn't inherit the Passenger database environment.
     require('../mysql');
+    require('nodemailer');
     const { createServer } = require('node:http');
     const { once } = require('node:events');
     const server = createServer(require('../server').createHandler({}));
@@ -143,6 +158,7 @@ async function main() {
     await checkSQLite();
     console.log('OK  Temporary SQLite database supports read, write and WAL');
   }
+  await checkMail();
   console.log('Preflight passed. Restart the app and verify /health over HTTPS.');
 }
 
