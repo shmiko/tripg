@@ -48,7 +48,7 @@ The host needs Git, Bash, npm, Node, flock, timeout, OpenSSL, curl, local loopba
 
 ## Design preview
 
-`/concept.html` previews the day line design on the live host, behind the same staging login. It uses sample data and saves nothing. The current planner stays at the root address.
+`/concept.html` previews the new design on the live host, behind the same staging login. It reads and saves the same trips as the current planner, for guests and signed-in accounts. The current planner stays at the root address.
 
 ## Updating an older cPanel deployment script
 

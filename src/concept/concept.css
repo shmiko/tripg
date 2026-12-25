@@ -384,6 +384,19 @@ header .detail {
   box-shadow: 0 2px 8px #0b123833;
 }
 
+.preview {
+  max-width: min(420px, calc(100% - 40px));
+}
+.trouble {
+  color: var(--alert);
+  font-weight: 500;
+}
+.trouble button {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Place and idea details */
 aside,
 .finder {
