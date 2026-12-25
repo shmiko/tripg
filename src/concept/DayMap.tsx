@@ -164,7 +164,7 @@ export function DayMap(p: Props) {
         animate: false,
         maxZoom: 15.6,
         paddingTopLeft: p.narrow ? [40, p.whole ? 140 : 186] : [Math.min(440, size.x * 0.31), 60],
-        paddingBottomRight: p.narrow ? [40, p.whole ? 40 : 52] : [150, 76],
+        paddingBottomRight: p.narrow ? [40, p.whole ? 76 : 92] : [150, 76],
       })
       m.panInsideBounds(world, { animate: false })
       arrange()
